@@ -70,6 +70,7 @@ interface Window {
   let seenBell = "";
   let knownBell = false;
   let networkRetry = 0;
+  let lastStateError = "";
   let feedbackTimer = 0;
   let selected: Entity | null = null;
   let mediaId = "";
@@ -134,7 +135,7 @@ interface Window {
       const xhr = new XMLHttpRequest();
       xhr.open(method, origin + path, true);
       xhr.timeout = path === "/api/stream" ? 80000 : 10000;
-      if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
+      if (token && path !== "/api/health" && path.indexOf("/api/pair") !== 0) xhr.setRequestHeader("Authorization", "Bearer " + token);
       if (data) xhr.setRequestHeader("Content-Type", "application/json");
       xhr.onload = function () {
         if (xhr.status < 200 || xhr.status >= 300) return reject(xhr.status);
@@ -370,7 +371,10 @@ interface Window {
     title.className = home && title.scrollWidth > title.clientWidth ? "long" : "";
     content.textContent = "";
     if (!token || page === "settings") configure(content, page !== "settings");
-    else if (!state) empty(content, statusLabel(status), "Warte auf Daten aus Home Assistant …");
+    else if (!state) {
+      empty(content, statusLabel(status), lastStateError || "Warte auf Daten aus Home Assistant …");
+      if (status === "offline") content.appendChild(button("pair-again", "primary", "Erneut koppeln", () => startPairing(null)));
+    }
     else if (home) overview(state);
     else if (page === "cameras") cameraPage();
     else if (page === "energy") energyPage();
@@ -1065,6 +1069,28 @@ interface Window {
       openHubPage();
     } catch (_) { /* Ordinary launcher startup. */ }
   }
+  function startPairing(request: { id: string; code: string } | null): void {
+    if (!viewer.hidden) closeViewer(false);
+    storeKey("");
+    state = null;
+    adjustment = null;
+    lastStateError = "";
+    pair = request;
+    status = "pairing";
+    page = "home";
+    snapshotKey = "";
+    render();
+  }
+
+  // Older TV engines may report a failed authenticated request as an XHR
+  // network error. Keep the saved session through outages and isolated errors.
+  async function recoverSession(): Promise<void> {
+    const health = await req("GET", "/api/health");
+    if (health.status !== "connected") return;
+    const pending = await req("POST", "/api/pair", {});
+    if (pending.id && pending.code) startPairing(pending);
+  }
+
   let inventoryRequested = false;
   function poll(): void {
     if (connecting || document.hidden) return;
@@ -1073,6 +1099,7 @@ interface Window {
     const task = token ? req("GET", "/api/state" + (withDevices ? "?devices=1" : "")).then((next: Snapshot) => {
       inventoryRequested = withDevices;
       const first = !state;
+      lastStateError = "";
       status = next.status;
       state = next;
       if (!knownBell) { knownBell = true; seenBell = next.bell ? next.bell.id : ""; }
@@ -1086,16 +1113,12 @@ interface Window {
       if (changed !== snapshotKey) { snapshotKey = changed; render(first ? "" : undefined); }
       openHubPage();
     }, (code: number) => {
-      if (code === 401) {
-        if (!viewer.hidden) closeViewer(false);
-        storeKey("");
-        state = null;
-        pair = null;
-        status = "pairing";
-        page = "home";
-      } else status = "offline";
+      if (code === 401) return startPairing(null);
+      lastStateError = code ? "Verbindung fehlgeschlagen (HTTP " + code + ")" : "Relay nicht erreichbar";
+      status = "offline";
       snapshotKey = "";
       render();
+      if (code === 0 && networkRetry >= 2) return recoverSession().catch(() => {});
     }) : (pair ? req("POST", "/api/pair/check", { id: pair.id }) : req("POST", "/api/pair", {})).then(result => {
       if (result.token) {
         storeKey(result.token);

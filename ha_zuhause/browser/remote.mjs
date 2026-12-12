@@ -52,6 +52,35 @@ try {
   assert.equal(await active(), "card-sensor.demo_vorlauf");
   assert.equal(writes, 0);
   console.log("Remote focus passed across readings, controls, refresh and dimmer cancellation.");
+
+  // Emulate an older TV returning an opaque XHR error after the relay restarts.
+  let online = false;
+  let attempts = 0;
+  let probes = 0;
+  await page.route("**/api/state*", route => route.abort());
+  await page.route("**/api/health", route => {
+    probes++;
+    assert.ok(!route.request().headers().authorization);
+    return online ? route.fulfill({ json:{ status:"connected" } }) : route.abort();
+  });
+  await page.route("**/api/pair", route => {
+    attempts++;
+    assert.ok(!route.request().headers().authorization);
+    return route.fulfill({ json:{id:"fixture",code:"123456"} });
+  });
+  await page.clock.install();
+  await page.reload();
+  for (let i=0; i<5 && !probes; i++) {
+    await page.clock.fastForward(7000);
+    await page.waitForLoadState("networkidle");
+  }
+  assert.ok(probes > 0);
+  assert.equal(attempts,0);
+  online = true;
+  await page.clock.fastForward(7000);
+  await page.getByText("123456",{exact:true}).waitFor();
+  assert.equal(attempts,1);
+  console.log("TV retains pairing through an outage and recovers after the relay is reachable.");
 } finally {
   await browser.close();
 }
