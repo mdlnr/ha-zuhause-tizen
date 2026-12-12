@@ -10,6 +10,12 @@ Choose **Raum auf der Startseite** in setup to pin the temperature shortcut. If 
 
 Choose up to 12 **Familienkalender** in setup. No calendars are enabled by default. Everyone who can see the screen can read event titles, times and calendar names. Use dedicated shared calendars. The relay requests [calendar events](https://www.home-assistant.io/integrations/calendar/) every minute, uses the Home Assistant time zone when available, and forwards up to 48 ongoing or upcoming events for today. It omits separate description and location fields. Keep the television and HA time zones aligned. The home screen shows three events. Press **OK** for details and additional pages.
 
+## Samsung Smart Hub
+
+Pin **HA Zuhause** to the TV Home bar and highlight the icon. On supported models the launcher can request illustrated shortcuts to **Termine**, **Räume**, **Kameras** and **Energie**. Each opens the matching dashboard view. Opening the camera list does not start a stream.
+
+The [Samsung Smart Hub Preview](https://developer.samsung.com/smarttv/develop/guides/smart-hub-preview/implementing-public-preview.html) manifest points to the configured relay. Its preview JSON and four 444 × 250 JPEGs are available before pairing only to the configured TV IP and localhost. They contain static art and generic labels. They never include actual snapshots, calendar entries, credentials or room names. Keep the relay reachable while using the launcher. Signed local installs depend on the TV launcher and its cache. A successful widget installation does not confirm that Smart Hub displayed the tiles.
+
 ## Try the TV interface without connecting to Home Assistant
 
 Inside `ha_zuhause`, run `npm ci --ignore-scripts` followed by `npm run preview`. Open [the local preview](http://127.0.0.1:4173/) and use the arrow keys, Enter and Escape. The preview runs on loopback with fictional data, a fixed Saturday morning clock and simulated controls. Camera playback requires AVPlay on a Samsung TV. For a separate demonstration of pairing and HLS use the relay demo below.

@@ -24,7 +24,7 @@ interface AVPlay {
 interface Window {
   HA_DASHBOARD_RELAY_ORIGIN?: string;
   webapis?: { avplay: AVPlay };
-  tizen?: { application: { getCurrentApplication(): { exit(): void } } };
+  tizen?: { application: { getCurrentApplication(): { exit(): void; getRequestedAppControl(): HubControl | null } } };
 }
 
 (function () {
@@ -311,6 +311,13 @@ interface Window {
     if (live() && a && a.items.length) {
       a.items.slice(0, 3).forEach((item,i) => rows.appendChild(eventRow(item, i)));
       if (a.status === "error") rows.appendChild(el("small", "", "Ein Kalender ist nicht erreichbar."));
+    } else if (live() && a && a.status === "disabled" && s.favorites.length) {
+      s.favorites.slice(0, 3).forEach((e, i) => {
+        const row = button("favorite-" + i, "event", "", () => navigation("favorites"));
+        add(row, icon(e.domain === "light" ? "bulb" : e.domain === "weather" ? "cloud" : e.kind === "temperature" || e.domain === "climate" ? "temperature" : "heart"),
+          add(el("span", "event-copy"), el("strong", "", e.name), el("span", "", stateName(e))), icon("chevron-right"));
+        rows.appendChild(row);
+      });
     } else {
       const message = !live() ? "Verbindung unterbrochen" : a && a.status === "ready" ? "Heute keine weiteren Termine" :
         a && a.status === "error" ? "Kalender nicht erreichbar" : a ? "Familienkalender einrichten" : "Kalender wird geladen";
@@ -567,6 +574,24 @@ interface Window {
     }, () => fail("Die Kamera liefert gerade keinen HLS-Stream"));
   }
 
+  let pendingHubPage: HubPage | null = null;
+  function openHubPage(): void {
+    if (!pendingHubPage || !token || !state) return;
+    if (!viewer.hidden) closeViewer(false);
+    page = pendingHubPage;
+    pendingHubPage = null;
+    detail = -1;
+    pageIndex = 0;
+    homeReturn = "";
+    render("");
+  }
+  function launchFromHub(): void {
+    if (!window.tizen) return;
+    try {
+      pendingHubPage = hubPage(window.tizen.application.getCurrentApplication().getRequestedAppControl());
+      openHubPage();
+    } catch (_) { /* Ordinary launcher startup. */ }
+  }
   function poll(): void {
     if (connecting || document.hidden) return;
     connecting = true;
@@ -583,6 +608,7 @@ interface Window {
       }
       const changed = JSON.stringify(next, (key, value) => key === "updated" ? undefined : value);
       if (changed !== snapshotKey) { snapshotKey = changed; render(first ? "" : undefined); }
+      openHubPage();
     }, (code: number) => {
       if (code === 401) {
         if (!viewer.hidden) closeViewer(false);
@@ -704,6 +730,8 @@ interface Window {
     document.body.style.left = (window.innerWidth - 1920 * scale) / 2 + "px";
     document.body.style.top = (window.innerHeight - 1080 * scale) / 2 + "px";
   }
+  window.addEventListener("appcontrol", launchFromHub);
+  launchFromHub();
   window.addEventListener("resize", resize);
   if (/^https?:/.test(window.location.protocol)) document.documentElement.className = "preview";
   resize();

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
 import { asEntity, catalog, cameras, configuration, controlAction, energyData, snapshot } from "./model.mjs";
+import { hubPreview, hubImage } from "./hub.mjs";
 import { fetchAgenda } from "./agenda.mjs";
 import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
 
@@ -135,7 +136,7 @@ async function body(req) {
 }
 
 async function staticFile(res, base, name) {
-  const values = { html: "text/html; charset=utf-8", js: "application/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png", svg: "image/svg+xml", woff2: "font/woff2" };
+  const values = { html: "text/html; charset=utf-8", js: "application/javascript; charset=utf-8", css: "text/css; charset=utf-8", jpg: "image/jpeg", png: "image/png", svg: "image/svg+xml", woff2: "font/woff2" };
   const bytes = await readFile(resolve(project, base, name));
   res.writeHead(200, {
     "Content-Type": values[name.split(".").at(-1)], "Cache-Control": "no-store",
@@ -178,6 +179,13 @@ const server = http.createServer(async (req, res) => {
     return json(res, 403, { error: "origin_denied" });
   }
   try {
+    if ((local || tvPeer) && method === "GET" && path.startsWith("/hub/")) {
+      const file = hubImage(path);
+      if (path !== "/hub/preview.json" && !file) return json(res, 404, { error: "not_found" });
+      if (tvPeer) console.log("TV Smart Hub: " + (file || "preview.json"));
+      if (file) return await staticFile(res, "scripts/hub", file);
+      return json(res, 200, hubPreview("http://" + req.headers.host));
+    }
     if ((local || tvPeer) && method === "GET" && await media.serve(path, local, res)) return;
     if (adminSurface && method === "GET" && /^\/(setup|setup\.css|setup\.js)$/.test(path)) {
       return await staticFile(res, "scripts", path === "/setup" ? "setup.html" : path.slice(1));
@@ -229,6 +237,7 @@ const server = http.createServer(async (req, res) => {
     if (!local && !tvPeer) return json(res, 403, { error: "client_denied" });
     if (method === "GET" && path === "/api/health") return json(res, 200, { status: home.status, demo });
     if (method === "POST" && path === "/api/pair") {
+      if (tvPeer) console.log("TV: Kopplung angefordert");
       if (!pair || pair.expires < Date.now() || pair.approved) pair = { id: secret(), code: pin(), expires: Date.now() + 300000 };
       return json(res, 200, { id: pair.id, code: pair.code });
     }
@@ -239,7 +248,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (!same(token, tvKey)) return json(res, 401, { error: "tv_pairing_required" });
 
-    if (method === "GET" && path === "/api/state") return json(res, 200, snapshot(home, config, energy, bell, agenda));
+    if (method === "GET" && path === "/api/state") {
+      if (tvPeer && pair?.approved && !pair.received) {
+        pair.received = true;
+        console.log("TV: gekoppelt, erster Dashboard-Abruf (" + home.status + ")");
+      }
+      return json(res, 200, snapshot(home, config, energy, bell, agenda));
+    }
     if (method === "POST" && path === "/api/action") {
       const action = controlAction(home, config.controls, await body(req));
       if (!action) return json(res, 409, { error: "action_unavailable" });

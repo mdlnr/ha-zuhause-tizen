@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Add a house-and-heart widget icon and four illustrated Smart Hub deep links.
+- Use favorite readings when no family calendars are enabled.
+- Preserve TV pairing and control checks for launcher requests.
+
 ## 1.2.0
 
 - Show a daily family agenda from explicitly selected calendars.

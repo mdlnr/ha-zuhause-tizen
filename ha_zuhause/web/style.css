@@ -42,7 +42,8 @@ h1 { margin: 40px 0 44px 20px; font-size: 62px; line-height: 1.2; letter-spacing
 .event-copy > *, .quick-copy > * { display: block; }
 .event-copy strong { font-size: 55px; letter-spacing: -.032em; }
 .event-copy span { font-size: 41px; margin-top: 3px; color: #c4c5cc; }
-.event > .icon { visibility: hidden; width: 57px; height: 57px; }
+.event > .icon:first-child { width: 85px; height: 85px; }
+.event > .icon:last-child { visibility: hidden; width: 57px; height: 57px; }
 .event:focus, .primary:focus, .controls button:focus, .pager button:focus, .viewer-actions button:focus, .empty button:focus, .nav:focus { background: #d1ff00; color: #090a0d; box-shadow: none; }
 .event:focus .event-copy span { color: inherit; }
 .event:focus .icon, .nav:focus .icon { filter: brightness(0); visibility: visible; }

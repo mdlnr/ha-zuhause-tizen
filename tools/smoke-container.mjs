@@ -27,6 +27,14 @@ async function api(path, payload, token, expected = 200) {
 }
 
 assert.equal((await api("/api/health")).demo, true);
+const hub = await api("/hub/preview.json");
+assert.equal(hub.sections[0].tiles.length,4);
+for (const tile of hub.sections[0].tiles) {
+  assert.equal(new URL(tile.image_url).origin, base);
+  const image = await fetch(tile.image_url);
+  assert.equal(image.headers.get("content-type"),"image/jpeg");
+  assert.ok((await image.arrayBuffer()).byteLength > 0);
+}
 await api("/api/state", undefined, "", 401);
 const admin = (await api("/admin/login", { code: process.env.Q6_SETUP_CODE })).token;
 const pair = await api("/api/pair", {});

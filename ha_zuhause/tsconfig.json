@@ -7,5 +7,5 @@
     "outFile": "web/app.js",
     "noEmitOnError": true
   },
-  "include": ["src/app.ts"]
+  "include": ["src/hub.ts", "src/app.ts"]
 }

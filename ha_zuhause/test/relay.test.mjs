@@ -36,6 +36,14 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     }
     assert.equal((await fetch(local+"/preview/")).status, 200);
     assert.equal((await fetch(local+"/setup")).status, 200);
+    const hub = await req("/hub/preview.json");
+    for (const tile of hub.sections[0].tiles) {
+      assert.equal(new URL(tile.image_url).origin, local);
+      const thumb = await fetch(tile.image_url);
+      assert.equal(thumb.headers.get("content-type"),"image/jpeg");
+      assert.ok((await thumb.arrayBuffer()).byteLength > 0);
+    }
+    await req("/hub/private.jpg", undefined, "", 404);
     const preflight = await fetch(local+"/api/state", {method:"OPTIONS",headers:{Origin:"null"}});
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get("access-control-allow-origin"), "null");
