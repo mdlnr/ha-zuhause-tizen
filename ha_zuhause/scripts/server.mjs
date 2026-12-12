@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
-import { asEntity, catalog, cameras, configuration, controlAction, energyData, snapshot } from "./model.mjs";
+import { asEntity, catalog, cameras, configuration, controlAction, energyData, registeredRooms, snapshot } from "./model.mjs";
 import { hubPreview, hubImage } from "./hub.mjs";
 import { fetchAgenda } from "./agenda.mjs";
 import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
@@ -166,6 +166,13 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
   const origin = req.headers.origin;
   const own = origin === "http://" + req.headers.host;
+  const hubRequest = (local || tvPeer) && path.startsWith("/hub/") && ["HEAD", "GET", "OPTIONS"].includes(method);
+  if (hubRequest) {
+    if (tvPeer) console.log("TV Smart Hub: " + method + " " + (hubImage(path) || (path === "/hub/preview.json" ? "manifest" : "other")));
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    if (method === "OPTIONS") return res.writeHead(204).end();
+  }
   const widget = origin === "null" || origin === "file://";
   const token = (req.headers.authorization || "").replace(/^Bearer /, "");
   const adminSurface = local || (lanSetup && !!setupIp && remote === setupIp);
@@ -175,20 +182,27 @@ const server = http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     if (method === "OPTIONS") return res.writeHead(204).end();
   }
-  if (origin && !own && !(widget && path.startsWith("/api/") && (tvPeer || local))) {
+  if (origin && !own && !hubRequest && !(widget && path.startsWith("/api/") && (tvPeer || local))) {
     return json(res, 403, { error: "origin_denied" });
   }
   try {
-    if ((local || tvPeer) && method === "GET" && path.startsWith("/hub/")) {
+    if (hubRequest) {
       const file = hubImage(path);
       if (path !== "/hub/preview.json" && !file) return json(res, 404, { error: "not_found" });
-      if (tvPeer) console.log("TV Smart Hub: " + (file || "preview.json"));
-      if (file) return await staticFile(res, "scripts/hub", file);
-      return json(res, 200, hubPreview("http://" + req.headers.host));
+      const bytes = file ? await readFile(resolve(project, "scripts/hub", file))
+        : Buffer.from(JSON.stringify(hubPreview("http://" + req.headers.host)));
+      res.writeHead(200, {
+        "Content-Type": file ? "image/jpeg" : "application/json",
+        "Content-Length": bytes.length, "Cache-Control": "private, max-age=600"
+      });
+      return res.end(method === "HEAD" ? undefined : bytes);
     }
     if ((local || tvPeer) && method === "GET" && await media.serve(path, local, res)) return;
     if (adminSurface && method === "GET" && /^\/(setup|setup\.css|setup\.js)$/.test(path)) {
       return await staticFile(res, "scripts", path === "/setup" ? "setup.html" : path.slice(1));
+    }
+    if (local && method === "GET" && /^\/preview\/hub\/(agenda|rooms|cameras|energy)\.jpg$/.test(path)) {
+      return await staticFile(res, "scripts/hub", path.slice(13));
     }
     if (local && method === "GET" && /^\/preview\/(|index\.html|style\.css|app\.js|relay-config\.js|icon\.png|house\.png|assets\/[a-z0-9-]+\.(svg|woff2))$/.test(path)) {
       return await staticFile(res, "web", path.slice(9) || "index.html");
@@ -206,7 +220,8 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/admin/")) {
       if (!adminSurface || !same(token, adminKey)) return json(res, 401, { error: "setup_login_required" });
       if (method === "GET" && path === "/admin/config") {
-        return json(res, 200, { config, catalog: catalog(home), status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
+        return json(res, 200, { config, catalog: catalog(home), areas: registeredRooms(home),
+          agendaStatus: agenda?.status, appointmentCount: agenda?.items.length, status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
       }
       if (method === "POST" && path === "/admin/config") {
         const updated = configuration(await body(req));
@@ -253,7 +268,12 @@ const server = http.createServer(async (req, res) => {
         pair.received = true;
         console.log("TV: gekoppelt, erster Dashboard-Abruf (" + home.status + ")");
       }
-      return json(res, 200, snapshot(home, config, energy, bell, agenda));
+      const data = snapshot(home, config, energy, bell, agenda);
+      if (tvPeer && pair && home.ready && agenda && pair.reported !== agenda.status) {
+        pair.reported = agenda.status;
+        console.log("TV: areas=" + data.areas.length + " calendar=" + agenda.status + " appointments=" + agenda.items.length);
+      }
+      return json(res, 200, data);
     }
     if (method === "POST" && path === "/api/action") {
       const action = controlAction(home, config.controls, await body(req));

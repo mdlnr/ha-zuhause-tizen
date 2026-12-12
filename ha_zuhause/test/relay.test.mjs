@@ -36,6 +36,10 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     }
     assert.equal((await fetch(local+"/preview/")).status, 200);
     assert.equal((await fetch(local+"/setup")).status, 200);
+    const probe = await fetch(local+"/hub/preview.json", {method:"HEAD", headers:{Origin:"null"}});
+    assert.equal(probe.status,200);
+    assert.ok(Number(probe.headers.get("content-length")) > 100);
+    assert.equal(await probe.text(),"");
     const hub = await req("/hub/preview.json");
     for (const tile of hub.sections[0].tiles) {
       assert.equal(new URL(tile.image_url).origin, local);

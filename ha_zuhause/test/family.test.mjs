@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asEntity, configuration, snapshot } from "../scripts/model.mjs";
+import { asEntity, configuration, controlAction, snapshot } from "../scripts/model.mjs";
 import { demoAssistant, demoConfig } from "../scripts/demo.mjs";
 import { dailyAgenda, fetchAgenda } from "../scripts/agenda.mjs";
 
@@ -52,7 +52,7 @@ test("calendars are opt-in, bounded and never included in the favorites feed", a
     return { response: { [id]: { events:[event("2026-12-12T09:30:00Z","2026-12-12T10:30:00Z","Swim")] } } };
   };
   const result = await fetchAgenda(ha, config.calendars, now, zone);
-  assert.deepEqual(result.items,[{time:"10:30",end:"11:30",title:"Swim",label:"Mia"}]);
+  assert.deepEqual(result.items,[{day:"2026-12-12",through:"2026-12-12",time:"10:30",end:"11:30",title:"Swim",label:"Mia"}]);
   assert.doesNotMatch(JSON.stringify(result),/private/);
   ha.ready = false;
   assert.equal(snapshot(ha, config, null, null, result).agenda,null);
@@ -97,4 +97,30 @@ test("area rename is refreshed and registry failures preserve the last known roo
   };
   await ha.refreshRegistries();
   assert.equal(asEntity(state, ha).area, "Büro");
+});
+
+test("every registered area survives an empty or restricted dashboard selection", () => {
+  const ha = demoAssistant();
+  ha.areas.set("unused","Guest room");
+  const config = configuration({ controls:["light.demo_wohnzimmer"], favorites:["weather.demo"], heating:["climate.demo_wohnen"] });
+  const result = snapshot(ha, config, null, null);
+  assert.deepEqual(result.areas.map(e => e.areaId).sort(), [...ha.areas.keys()].sort());
+  assert.ok(result.roomReadings.some(e => e.areaId === "office" && e.domain === "light"));
+  assert.equal(result.controls.length,1);
+  assert.equal(controlAction(ha, config.controls, { id:"light.demo_buero", action:"turn_off" }), null);
+  assert.ok(!result.roomReadings.some(e => e.domain === "calendar"));
+});
+
+test("four-week calendar spans the year boundary and handles exclusive multi-day ends", () => {
+  const events = [
+    event("2027-01-09","2027-01-10","Outside"),
+    event("2027-01-08T22:30:00Z","2027-01-08T23:00:00Z","Last night"),
+    event("2026-12-24","2026-12-27","Holidays"),
+    event("2026-12-11","2026-12-14","Started")
+  ];
+  const result = dailyAgenda({[id]:{events}},sources,now,zone,28);
+  assert.deepEqual(result.items.map(e=>[e.day,e.through,e.title]),[
+    ["2026-12-12","2026-12-13","Started"],["2026-12-24","2026-12-26","Holidays"],
+    ["2027-01-08","2027-01-08","Last night"]
+  ]);
 });

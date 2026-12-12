@@ -117,3 +117,29 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 
 #page-title.long { font-size: 58px; line-height: 84px; }
 @media screen { html.preview { background: #090a0d; } }
+
+/* Embedded quick links work even if Smart Hub does not fetch the preview. */
+#launcher { display: flex; padding-left: 32px; }
+.home #brand { max-width: 425px; }
+.mini { position: relative; width: 168px; height: 98px; margin-right: 14px; border-radius: 14px; overflow: hidden; background: #191c24; }
+.mini img { width: 100%; height: 100%; display: block; }
+.mini span { position: absolute; bottom: 0; left: 0; width: 100%; text-align: center; padding: 3px 0; font-size: 22px; font-weight: 600; background: rgba(0,0,0,.76); }
+.mini:focus { box-shadow: 0 0 0 5px #d1ff00; }
+.mini:focus span { background: #d1ff00; color: #090a0d; }
+.room-grid .tile { height: 131px; width: calc(25% - 20px); padding: 15px 25px; }
+.room-grid .tile .reading { color: #c1c6cc; font-size: 28px; font-weight: 400; }
+.room-grid .tile:focus { background: #d1ff00; color: #090a0d; }
+.room-grid .tile:focus .reading { color: #090a0d; }
+.calendar-panel { display: flex; align-items: flex-start; }
+.calendar-grid { width: 994px; display: flex; flex-wrap: wrap; }
+.calendar-day, .weekday { width: 130px; margin: 6px; text-align: center; }
+.weekday { font-size: 30px; color: #bcc2cc; }
+.calendar-day { height: 115px; background: #191c22; font-size: 31px; border-radius: 16px; }
+.calendar-day small { display: block; height: 32px; margin-top: 6px; font-size: 25px; color: #d1ff00; }
+.calendar-day.today { box-shadow: inset 0 0 0 3px #d1ff00; }
+.calendar-day:focus { background: #d1ff00; color: #090a0d; }
+.calendar-day:focus small { color: #15181b; }
+.calendar-panel .details { width: 766px; margin: 54px 0 0 48px; height: 498px; padding: 40px; }
+.calendar-panel .details small { display: block; margin-top: 20px; font-size: 24px; color: #d1ff00; }
+.calendar-panel .details h2 { font-size: 39px; line-height: 1.18; max-height: 188px; }
+.calendar-hint { color: #bcc2cc; margin: 28px 0 0 10px; }

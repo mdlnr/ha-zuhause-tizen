@@ -5,9 +5,11 @@ interface Entity {
 }
 
 interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
-interface Appointment { time: string; end: string; title: string; label: string; }
+interface Area { areaId: string; area: string; }
+interface Appointment { day?: string; through?: string; time: string; end: string; title: string; label: string; }
 interface Snapshot {
-  agenda: { items: Appointment[]; status: string } | null;
+  areas?: Area[]; roomReadings?: Entity[];
+  agenda: { day?: string; days?: number; items: Appointment[]; status: string } | null;
   homeArea: string; windows: Entity[]; weather: Entity | null; entrance: string;
   title: string; status: string; cameras: Entity[]; heating: Entity[]; favorites: Entity[]; controls: Entity[];
   energy: { electricity: EnergyGroup; gas: EnergyGroup } | null; controlEnabled: boolean;
@@ -32,7 +34,7 @@ interface Window {
   const pages: { id: Page; label: string; icon: string }[] = [
     { id: "home", label: "Heute", icon: "home" },
     { id: "rooms", label: "Räume", icon: "apps" },
-    { id: "agenda", label: "Termine", icon: "calendar-event" },
+    { id: "agenda", label: "Kalender", icon: "calendar-event" },
     { id: "favorites", label: "Favoriten", icon: "heart" },
     { id: "cameras", label: "Kameras", icon: "video" },
     { id: "energy", label: "Energie", icon: "bolt" },
@@ -157,13 +159,28 @@ interface Window {
   let roomId = "";
   let roomsPage = 0;
   let roomReturn = "";
-  let detail = -1;
+  let detail = 0;
+  let selectedDay = "";
   byId("brand").onclick = () => navigation(page === "home" ? "rooms" : "home");
   function navigation(to: Page, target = ""): void {
     if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
     if (page !== to) pageIndex = 0;
     page = to;
     render(target || (to === "home" ? homeReturn : ""));
+  }
+  function launcher(): void {
+    const bar = byId("launcher");
+    bar.hidden = page !== "home" || !state;
+    if (bar.childNodes.length || bar.hidden) return;
+    const entries: HubPage[] = ["agenda", "rooms", "cameras", "energy"];
+    entries.forEach(id => {
+      const label = pages.filter(p => p.id === id)[0].label;
+      const b = button("launch-" + id, "mini", "", () => navigation(id));
+      const image = document.createElement("img");
+      image.src = "hub/" + id + ".jpg";
+      image.alt = "";
+      bar.appendChild(add(b, image, el("span","",label)));
+    });
   }
   function nav(): void {
     const root = byId("nav");
@@ -194,21 +211,25 @@ interface Window {
   function roomEntities(): Entity[] {
     if (!state) return [];
     const seen: { [id: string]: boolean } = {};
-    return state.heating.concat(state.controls, state.cameras, state.windows || [], state.favorites).filter(e => {
+    return state.heating.concat(state.controls, state.cameras, state.windows || [], state.favorites, state.roomReadings || []).filter(e => {
       if (seen[e.id]) return false;
       seen[e.id] = true;
       return true;
     });
   }
-  function roomFor(e: Entity): string { return e.area && e.areaId || ""; }
+  function roomFor(e: Area): string { return e.area && e.areaId || ""; }
   function roomPage(): void {
     const all = roomEntities();
-    const ids = all.map(roomFor);
-    const rooms = all.filter((e,i) => ids.indexOf(roomFor(e)) === i)
-      .sort((a,b) => !a.area ? 1 : !b.area ? -1 : a.area.localeCompare(b.area, "de"));
-    if (!rooms.length) return empty(content, "Keine Räume", "In Home Assistant Geräte einem Bereich zuweisen.");
-    const grid = el("div", "tile-grid");
-    subset(rooms, 6).forEach((room,i) => {
+    const rooms: Area[] = state && state.areas ? state.areas.slice() : [];
+    const ids = rooms.map(roomFor);
+    all.forEach(e => {
+      const id = roomFor(e);
+      if (ids.indexOf(id) < 0) { ids.push(id); rooms.push({areaId:id,area:e.area}); }
+    });
+    rooms.sort((a,b) => !a.area ? 1 : !b.area ? -1 : a.area.localeCompare(b.area, "de"));
+    if (!rooms.length) return empty(content, "Keine Räume", "In Home Assistant einen Bereich anlegen.");
+    const grid = el("div", "tile-grid room-grid");
+    subset(rooms, 16).forEach((room,i) => {
       const items = all.filter(e => roomFor(e) === roomFor(room));
       const temp = items.filter(e => e.available && (e.current !== null && e.domain === "climate" || e.kind === "temperature"))[0];
       const lights = items.filter(e => e.domain === "light" && e.state === "on").length;
@@ -219,14 +240,15 @@ interface Window {
         navigation("room");
       });
       grid.appendChild(add(tile, el("h3", "", room.area || "Ohne Bereich"),
-        el("div", "reading", temp ? stateName(temp) : items.length + (items.length === 1 ? " Gerät" : " Geräte")),
-        el("small", "", lights ? "Licht an · " + lights : "Raum öffnen")));
+        el("div", "reading", (temp ? stateName(temp) : !items.length ? "Keine Messwerte" : items.length + (items.length === 1 ? " Eintrag" : " Einträge")) +
+          (lights ? "  ·  Licht an " + lights : ""))));
     });
     content.appendChild(grid);
-    pager(rooms.length, 6);
+    pager(rooms.length, 16);
   }
   function render(focusId = document.activeElement ? document.activeElement.id : ""): void {
     nav();
+    launcher();
     const home = page === "home" && !!token && !!state;
     shell.className = home ? "home" : "inside";
     byId("brand-title").textContent = state && state.title || "Zuhause";
@@ -248,8 +270,10 @@ interface Window {
     else if (page === "rooms") roomPage();
     else if (page === "room") {
       const items = roomEntities().filter(e => roomFor(e) === roomId);
-      title.textContent = items.length && items[0].area || "Ohne Bereich";
-      entityPage(items, "Im Raum", true);
+      const area = (state.areas || []).filter(r => r.areaId === roomId)[0];
+      title.textContent = area ? area.area : items.length && items[0].area || "Ohne Bereich";
+      if (items.length) entityPage(items, "Im Raum", true);
+      else empty(content, "Keine passenden Geräte", "Dieser Bereich ist in Home Assistant angelegt. Es gibt hier noch keine unterstützten Messwerte oder freigegebenen Geräte.");
     } else if (page === "agenda") agendaPage(state);
     else if (page === "windows") {
       title.textContent = "Fenster";
@@ -260,7 +284,8 @@ interface Window {
     if (!viewer.hidden) return;
     const target = focusId && document.getElementById(focusId);
     if (target && target.getClientRects().length && !(target as HTMLButtonElement).disabled) target.focus();
-    else (document.querySelector("#content button:not([disabled])") as HTMLElement ||
+    else (page === "agenda" && byId("day-" + selectedDay) ||
+      document.querySelector("#content button:not([disabled])") as HTMLElement ||
       (!home && token && byId("nav-" + page)) || byId("brand")).focus();
   }
   function empty(root: HTMLElement, title: string, message: string): void {
@@ -285,36 +310,88 @@ interface Window {
   function heading(title: string, aside = ""): void {
     content.appendChild(add(el("div", "section-head"), el("h2", "", title), el("span", "", aside)));
   }
-  function eventRow(item: Appointment, i: number): HTMLElement {
+  function dayKey(date: Date): string {
+    return date.getFullYear() + "-" + ("0" + (date.getMonth() + 1)).slice(-2) + "-" + ("0" + date.getDate()).slice(-2);
+  }
+  function offsetDay(day: string, offset: number): string {
+    return new Date(Date.parse(day + "T12:00:00Z") + offset * 86400000).toISOString().slice(0, 10);
+  }
+  function calendarDate(day: string): Date { return new Date(day + "T12:00:00"); }
+  function eventDay(item: Appointment, today: string): string { return item.day || today; }
+  function dayEvents(items: Appointment[], today: string, day: string): Appointment[] {
+    return items.filter(e => eventDay(e, today) <= day && day <= (e.through || eventDay(e, today)));
+  }
+  function eventRow(item: Appointment, i: number, today: string): HTMLElement {
+    const day = eventDay(item, today);
     const row = button("event-" + i, "event", "", () => {
-      detail = i;
-      pageIndex = Math.floor(i / 3);
-      if (page === "home") navigation("agenda", "event-" + i);
-      else render(row.id);
+      selectedDay = day;
+      detail = state && state.agenda ? dayEvents(state.agenda.items, today, day).indexOf(item) : 0;
+      navigation("agenda", "day-" + day);
     });
-    const text = add(el("span", "event-copy"), el("strong", "", item.title), el("span", "", item.label));
+    let label = item.label;
+    if (day !== today) {
+      const prefix = day === offsetDay(today,1) ? "Morgen" :
+        calendarDate(day).toLocaleDateString("de-DE", {weekday:"short",day:"2-digit",month:"2-digit"});
+      label = prefix + " · " + label;
+    }
+    const text = add(el("span", "event-copy"), el("strong", "", item.title), el("span", "", label));
     return add(row, el("span", "event-time" + (item.time.length > 5 ? " day" : ""), item.time),
       add(el("span", "track"), icon("circle-filled")), text, icon("chevron-right"));
   }
   function agendaPage(s: Snapshot): void {
     const a = s.agenda;
-    if (!live() || !a || !a.items.length) return empty(content, "Keine Termine verfügbar",
-      "Kalender in der Einrichtung auswählen und Verbindung prüfen.");
-    const list = el("div", "schedule");
-    const rows = el("div", "events");
-    subset(a.items, 3).forEach((item, i) => rows.appendChild(eventRow(item, pageIndex * 3 + i)));
-    if (detail < pageIndex * 3 || detail >= Math.min(a.items.length, (pageIndex + 1) * 3)) detail = pageIndex * 3;
-    const item = a.items[detail];
-    content.appendChild(add(list, rows, add(el("article", "details"),
-      el("p", "", dateLabel()), el("strong", "", item.time + (item.end ? " – " + item.end : "")),
-      el("h2", "", item.title), el("p", "", item.label))));
-    pager(a.items.length, 3);
+    if (!live() || !a || a.status === "disabled") {
+      return empty(content, !live() ? "Verbindung unterbrochen" : !a ? "Kalender wird geladen" : "Keine Kalender ausgewählt",
+        "In der Einrichtung kannst du Familienkalender auswählen.");
+    }
+    const today = a.day || dayKey(currentTime());
+    const limit = a.days || 28;
+    if (selectedDay < today || selectedDay >= offsetDay(today, limit)) { selectedDay = today; detail = 0; }
+    const panel = el("div", "calendar-panel");
+    const calendar = el("div", "calendar-grid");
+    const first = calendarDate(today).getDay();
+    const weekdays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+    for (let col = 0; col < 7; col++) calendar.appendChild(el("div", "weekday", weekdays[(first + col) % 7]));
+    const aside = el("article", "details");
+    function describe(day: string): void {
+      if (selectedDay !== day) detail = 0;
+      selectedDay = day;
+      const events = dayEvents(a!.items, today, day);
+      if (detail < 0 || detail >= events.length) detail = 0;
+      const date = calendarDate(day).toLocaleDateString("de-DE", {weekday:"long",day:"numeric",month:"long"});
+      aside.textContent = "";
+      add(aside, el("p", "", date));
+      if (!events.length) {
+        add(aside, el("h2", "", a!.status === "error" ? "Kalender nicht erreichbar" : "Keine Termine"));
+        return;
+      }
+      const item = events[detail];
+      const time = day > eventDay(item,today) ? "Fortsetzung" : item.time;
+      add(aside, el("strong", "", time + (item.end && (!item.through || day === item.through) ? " – " + item.end : "")),
+        el("h2", "", item.title), el("p", "", item.label));
+      if (events.length > 1) add(aside, el("small", "", (detail + 1) + " von " + events.length + "   ·   OK für nächsten Termin"));
+    }
+    for (let i=0; i<limit; i++) {
+      const key = offsetDay(today,i);
+      const count = dayEvents(a.items, today, key).length;
+      const tile = button("day-" + key, "calendar-day" + (!i ? " today" : ""), "", () => {
+        if (selectedDay === key && count > 1) detail = (detail + 1) % count;
+        describe(key);
+      });
+      tile.onfocus = () => describe(key);
+      add(tile, el("b", "", key.slice(8) + "." + key.slice(5,7) + "."), el("small", "", count ? String(count) : ""));
+      calendar.appendChild(tile);
+    }
+    describe(selectedDay);
+    add(panel,calendar,aside);
+    content.appendChild(panel);
+    content.appendChild(el("p","calendar-hint",a.status === "error" ? "Ein Kalender ist nicht erreichbar." : "Heute und die nächsten 27 Tage   ·   Pfeiltasten zum Auswählen"));
   }
   function overview(s: Snapshot): void {
     const rows = el("div", "events");
     const a = s.agenda;
     if (live() && a && a.items.length) {
-      a.items.slice(0, 3).forEach((item,i) => rows.appendChild(eventRow(item, i)));
+      a.items.slice(0, 3).forEach((item,i) => rows.appendChild(eventRow(item, i, a.day || dayKey(currentTime()))));
       if (a.status === "error") rows.appendChild(el("small", "", "Ein Kalender ist nicht erreichbar."));
     } else if (live() && a && a.status === "disabled" && s.favorites.length) {
       s.favorites.slice(0, 3).forEach((e, i) => {
@@ -328,6 +405,7 @@ interface Window {
         a && a.status === "error" ? "Kalender nicht erreichbar" : a ? "Familienkalender einrichten" : "Kalender wird geladen";
       rows.appendChild(el("h2", "", message));
       if (!a || a.status !== "ready") rows.appendChild(button("configure", "primary", "Einrichtung", () => navigation("settings")));
+      if (a && a.status === "ready") rows.appendChild(button("calendar-open", "primary", "Kalender öffnen", () => navigation("agenda")));
       rows.appendChild(button("open-favorites", "primary", "Favoriten", () => navigation("favorites")));
     }
     const house = button("house", "", "", () => navigation("rooms"));
@@ -585,7 +663,8 @@ interface Window {
     if (!viewer.hidden) closeViewer(false);
     page = pendingHubPage;
     pendingHubPage = null;
-    detail = -1;
+    detail = 0;
+    selectedDay = "";
     pageIndex = 0;
     homeReturn = "";
     render("");
@@ -659,6 +738,12 @@ interface Window {
       .filter(b => b.getClientRects().length > 0);
     const focus = document.activeElement as HTMLButtonElement;
     if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
+    if (page === "home" && viewer.hidden && focus.classList.contains("mini")) {
+      if (key === 40) (content.querySelector("button") as HTMLElement).focus();
+      if (key === 37) (focus.previousElementSibling as HTMLElement || byId("brand")).focus();
+      if (key === 39 && focus.nextElementSibling) (focus.nextElementSibling as HTMLElement).focus();
+      return;
+    }
     if (focus.classList.contains("nav") && (key === 37 || key === 39)) {
       const adjacent = key === 37 ? focus.previousElementSibling : focus.nextElementSibling;
       if (adjacent) (adjacent as HTMLElement).focus();
@@ -666,6 +751,8 @@ interface Window {
     }
     if (page === "home" && viewer.hidden && state) {
       const jump = (id: string) => { const b = byId(id); if (b) b.focus(); };
+      if (focus.id === "brand" && key === 39) { jump("launch-agenda"); return; }
+      if (focus.parentElement && focus.parentElement.classList.contains("events") && !focus.previousElementSibling && key === 38) { jump("launch-agenda"); return; }
       if (focus.id === "brand" && key === 40) { (content.querySelector("button") as HTMLElement).focus(); return; }
       if (focus.id === "house") {
         if (key === 40) jump("camera");

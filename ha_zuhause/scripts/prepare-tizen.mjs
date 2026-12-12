@@ -11,6 +11,7 @@ if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.
   throw new Error("Pass a relay origin such as http://homeassistant.local:8766 or http://192.0.2.10:8766.");
 }
 await mkdir(output, { recursive: true });
+await cp(join(project, "scripts", "hub"), join(output, "hub"), { recursive: true });
 await cp(join(project, "web", "assets"), join(output, "assets"), { recursive: true });
 for (const name of ["house.png", "app.js", "index.html", "style.css", "icon.png"]) {
   await copyFile(join(project, "web", name), join(output, name));

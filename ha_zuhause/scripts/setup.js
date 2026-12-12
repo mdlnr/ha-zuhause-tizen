@@ -112,7 +112,7 @@ function render() {
   $("electricity").value = c.electricity;
   $("gas").value = c.gas;
   $("seconds").value = c.doorbellSeconds;
-  const areas = new Map(model.catalog.filter(e => e.areaId && e.area && (e.domain === "climate" || e.autoHeating && e.kind === "temperature")).map(e => [e.areaId, e.area]));
+  const areas = new Map(model.areas.map(e => [e.areaId, e.area]));
   choices("home-area", Array.from(areas, ([id, name]) => ({ id, name })), c.homeArea);
   $("home-area").firstElementChild.textContent = "Automatisch";
   $("selectors").replaceChildren();

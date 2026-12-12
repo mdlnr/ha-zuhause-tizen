@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Show every registered Home Assistant area, including rooms without selected favorites.
+- Display the next 28 days and let the remote browse appointments by date.
+- Bundle four illustrated shortcuts on the TV home screen and accept launcher HEAD requests for static preview artwork.
+
 ## 1.2.2
 
 - Show room names for generic temperature readings and localize the default weather title.

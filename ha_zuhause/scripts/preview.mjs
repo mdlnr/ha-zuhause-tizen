@@ -27,6 +27,10 @@ http.createServer(async (req, res) => {
       await home.call("call_service", action);
       return send({ applied: true });
     }
+    if (/^\/hub\/(agenda|rooms|cameras|energy)\.jpg$/.test(path)) {
+      const data = await readFile(new URL("." + path, import.meta.url));
+      return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(data);
+    }
     const name = path === "/" ? "index.html" : path.slice(1);
     if (!/^(index\.html|style\.css|app\.js|relay-config\.js|house\.png|assets\/[a-z0-9-]+\.(svg|woff2))$/.test(name))
       return res.writeHead(404).end();

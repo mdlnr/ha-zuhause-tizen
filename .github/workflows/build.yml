@@ -40,6 +40,8 @@ jobs:
           grep -F 'http://192.0.2.10:8766' build/tizen/config.xml build/tizen/relay-config.js
           npm run prepare:tizen
           test -s build/tizen/house.png
+          test -s build/tizen/hub/agenda.jpg
+          test -s build/tizen/hub/rooms.jpg
           test -s build/tizen/assets/inter-700.woff2
           test -s build/tizen/assets/window.svg
           tar -czf ../ha-zuhause-tizen-unsigned.tar.gz -C build/tizen .

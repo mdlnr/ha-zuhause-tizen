@@ -80,6 +80,11 @@ export function cameras(entities, config) {
     (e.id === config.doorbellCamera || (config.cameras.length ? config.cameras.includes(e.id) : (e.features & 2) === 2)));
 }
 
+export function registeredRooms(ha) {
+  return Array.from(ha.areas, ([areaId, area]) => ({areaId, area}))
+    .sort((a,b) => a.area.localeCompare(b.area, "de"));
+}
+
 export function snapshot(ha, config, energy, bell, agenda = null) {
   const all = catalog(ha).filter(e => e.domain !== "calendar");
   const map = new Map(all.map(e => [e.id, e]));
@@ -99,14 +104,26 @@ export function snapshot(ha, config, energy, bell, agenda = null) {
     ...heating.filter(e => e.available).slice(0, 3),
     ...lights.slice(0, 4)
   ];
+  // Room discovery and write permission are independent. Send extra readings
+  // only for household device classes, never arbitrary states or camera URLs.
+  const controls = config.controls.length ? select(config.controls) : lights;
+  const visibleCameras = cameras(all, config);
+  const windows = all.filter(e => e.domain === "binary_sensor" && e.kind === "window");
+  const shown = new Set([...heating, ...favorites, ...controls, ...visibleCameras, ...windows].map(e => e.id));
+  const roomReadings = all.filter(e => e.areaId && !shown.has(e.id) && (
+    supportedControls.has(e.domain) ||
+    (e.domain === "sensor" && ["temperature", "humidity", "illuminance", "power", "carbon_dioxide"].includes(e.kind)) ||
+    (e.domain === "binary_sensor" && ["door", "opening", "moisture", "motion", "occupancy"].includes(e.kind))
+  ));
   return {
+    areas: registeredRooms(ha), roomReadings,
     title: config.title, status: ha.status, updated: Date.now(),
-    cameras: cameras(all, config), heating, favorites,
-    controls: config.controls.length ? select(config.controls) : lights,
+    cameras: visibleCameras, heating, favorites,
+    controls,
     controlEnabled: config.controls.length > 0,
     homeArea: config.homeArea,
     weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather" && e.available) || null,
-    windows: all.filter(e => e.domain === "binary_sensor" && e.kind === "window"),
+    windows,
     entrance: config.doorbellCamera, agenda: ha.ready ? agenda : null,
     energy, bell
   };
