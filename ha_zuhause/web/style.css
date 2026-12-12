@@ -20,7 +20,6 @@ header { height: 96px; }
 #connection { margin-left: auto; font-size: 25px; padding: 0 24px; color: #ffc252; }
 #weather { position: relative; font-size: 60px; font-weight: 600; letter-spacing: -.035em; }
 #weather .icon { width: 86px; height: 86px; margin-right: 18px; }
-#weather .icon[src$="/sun.svg"], .lit > .icon { filter: brightness(0) saturate(100%) invert(82%) sepia(98%) saturate(1092%) hue-rotate(326deg) brightness(105%); }
 #weather .icon + .icon { margin: 19px 18px 0 -105px; background-color: #090a0d; border-radius: 50%; width: 75px; height: 75px; }
 #weather .icon[src$="/sun.svg"]:first-child:not(:last-child) { margin-top: -26px; margin-left: 34px; width: 68px; height: 68px; }
 #clock { font-size: 72px; line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; margin: 0 15px 0 38px; }

@@ -102,6 +102,11 @@ interface Window {
     };
     return labels[value] || "Verbindung nicht verfügbar";
   }
+  function displayName(e: Entity): string {
+    if (e.domain === "weather" && /^home$/i.test(e.name)) return "Wetter";
+    if (e.area && /^(temperature|temperatur|room temperature|raumtemperatur)$/i.test(e.name)) return e.area;
+    return e.name;
+  }
   function stateName(e: Entity): string {
     if (!e.available) return "Nicht verfügbar";
     if (e.kind === "window") return e.state === "on" ? "Offen" : e.state === "off" ? "Zu" : "Unbekannt";
@@ -315,7 +320,7 @@ interface Window {
       s.favorites.slice(0, 3).forEach((e, i) => {
         const row = button("favorite-" + i, "event", "", () => navigation("favorites"));
         add(row, icon(e.domain === "light" ? "bulb" : e.domain === "weather" ? "cloud" : e.kind === "temperature" || e.domain === "climate" ? "temperature" : "heart"),
-          add(el("span", "event-copy"), el("strong", "", e.name), el("span", "", stateName(e))), icon("chevron-right"));
+          add(el("span", "event-copy"), el("strong", "", displayName(e)), el("span", "", stateName(e))), icon("chevron-right"));
         rows.appendChild(row);
       });
     } else {
@@ -330,8 +335,8 @@ interface Window {
     house.appendChild(el("span", "", "Räume öffnen"));
     const shortcuts = el("div", "shortcuts");
     function shortcut(id: string, symbol: string, title: string, sub: string, action: () => void, lit = false): void {
-      const tile = button(id, "shortcut" + (lit ? " lit" : ""), "", action);
-      shortcuts.appendChild(add(tile, icon(symbol), add(el("span", "quick-copy"),
+      const tile = button(id, "shortcut", "", action);
+      shortcuts.appendChild(add(tile, icon(lit ? "bulb-on" : symbol), add(el("span", "quick-copy"),
         el("strong", "", title), el("span", "", live() ? sub : "Offline"))));
     }
     const lights = s.controls.filter(e => e.domain === "light");
@@ -400,7 +405,7 @@ interface Window {
     const second = e.domain === "weather" && temperature !== null ? format(temperature) + " °C" :
       e.domain === "climate" && e.setpoint !== null ? "Soll " + format(e.setpoint) + " °C" +
       (e.hvac === "heating" ? " · Heizt" : "") : e.area || (e.domain === "sensor" ? "Messwert" : "");
-    const label = e.domain === "weather" && e.name === "Home" ? "Wetter" : e.name;
+    const label = displayName(e);
     add(tile, el("h3", "", label), el("div", "reading " + (e.state === "on" ? "good" : ""), stateName(e)),
       el("small", "", second));
     if (!interactive || !state || !state.controlEnabled || !e.available ||

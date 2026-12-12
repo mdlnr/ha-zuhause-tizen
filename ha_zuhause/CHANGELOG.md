@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+
+- Show room names for generic temperature readings and localize the default weather title.
+- Bundle amber icons directly for reliable rendering on the 2018 TV.
+
 ## 1.2.1
 
 - Add a house-and-heart widget icon and four illustrated Smart Hub deep links.
