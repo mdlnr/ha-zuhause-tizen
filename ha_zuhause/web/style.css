@@ -183,7 +183,7 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 .schedule-empty { padding-top: 195px; font-size: 35px; text-align: center; color: #bdc1ca; }
 .calendar-hint { color: #bdc1ca; margin: 18px 0 0 24px; font-size: 24px; }
 
-/* Device controls, one remote focus target per actionable entity. */
+/* Device controls, one remote focus target per entity. */
 .entity-grid { display: flex; padding-top: 15px; }
 .entity-column { width: calc(50% - 13px); min-width: 0; }
 .entity-column + .entity-column { margin-left: 26px; }
@@ -206,7 +206,7 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 .entity-end img[src$="/lock.svg"] { width: 47px; height: 47px; opacity: .6; }
 .entity-card.unavailable { color: #bfc1ca; }
 .entity-card.unavailable .icon { opacity: .5; }
-.entity-card:focus { background: #d1ff00; color: #090a0d; box-shadow: none; }
+.entity-card:focus { outline: none; background: #d1ff00; color: #090a0d; box-shadow: none; }
 .entity-card:focus .icon { filter: brightness(0); }
 .entity-card:focus small, .entity-card:focus .entity-end { color: inherit; }
 .entity-card.adjusting { box-shadow: inset 0 0 0 5px #d1ff00; background: #20232a; color: #fff; }

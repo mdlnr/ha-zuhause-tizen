@@ -352,6 +352,7 @@ interface Window {
     } else return false;
     return true;
   }
+  const focusTargets = "button:not([disabled]), article.entity-card[tabindex]";
   function render(focusId = document.activeElement ? document.activeElement.id : ""): void {
     nav();
     launcher();
@@ -394,7 +395,7 @@ interface Window {
     const target = focusId && document.getElementById(focusId);
     if (target && target.getClientRects().length && !(target as HTMLButtonElement).disabled) target.focus();
     else (page === "agenda" && byId("day-" + selectedDay) ||
-      document.querySelector("#content button:not([disabled])") as HTMLElement ||
+      content.querySelector(focusTargets) as HTMLElement ||
       (page === "room" && byId("nav-rooms")) ||
       (!home && token && byId("nav-" + page)) || byId("brand")).focus();
   }
@@ -732,6 +733,11 @@ interface Window {
     const tile = action ? button("card-" + e.id, cls, "", () => {
       if (edit) adjustCard(13); else activateCard(e, action);
     }) : el("article", cls);
+    if (!action) {
+      // Readings participate in D-pad navigation, but only buttons handle OK.
+      tile.id = "card-" + e.id;
+      tile.tabIndex = 0;
+    }
     const body = el("span", "entity-body");
     const copy = el("span", "entity-copy");
     const end = el("span", "entity-end");
@@ -1120,12 +1126,20 @@ interface Window {
   let pollTimer = 0;
   function move(key: number): void {
     const root = viewer.hidden ? shell : viewer;
-    const buttons = (Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[])
-      .filter(b => b.getClientRects().length > 0);
-    const focus = document.activeElement as HTMLButtonElement;
+    const focus = document.activeElement as HTMLElement;
+    if (viewer.hidden && focus.classList.contains("entity-card") && (key === 37 || key === 39)) {
+      // A footer button can be closer than the opposite card. Stay in this row.
+      const column = focus.parentElement!;
+      const adjacent = key === 37 ? column.previousElementSibling : column.nextElementSibling;
+      const row = Array.prototype.indexOf.call(column.children, focus);
+      if (adjacent && adjacent.children[row]) (adjacent.children[row] as HTMLElement).focus();
+      return;
+    }
     if (page === "rooms" && viewer.hidden && moveRoom(focus, key)) return;
     if (page === "agenda" && viewer.hidden && moveAgenda(focus, key)) return;
-    if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
+    const targets = (Array.prototype.slice.call(root.querySelectorAll(focusTargets)) as HTMLElement[])
+      .filter(b => b.getClientRects().length > 0);
+    if (targets.indexOf(focus) < 0) { if (targets[0]) targets[0].focus(); return; }
     if (page === "home" && viewer.hidden && focus.classList.contains("mini")) {
       if (key === 40) (content.querySelector("button") as HTMLElement).focus();
       if (key === 37) (focus.previousElementSibling as HTMLElement || byId("brand")).focus();
@@ -1171,10 +1185,10 @@ interface Window {
     const x = a.left + a.width / 2, y = a.top + a.height / 2;
     const horizontal = key === 37 || key === 39;
     const direction = key === 37 || key === 38 ? -1 : 1;
-    let best: HTMLButtonElement | null = null;
+    let best: HTMLElement | null = null;
     let score = Infinity;
-    buttons.forEach(b => {
-      if (b === focus || !b.getClientRects().length) return;
+    targets.forEach(b => {
+      if (b === focus) return;
       const r = b.getBoundingClientRect();
       const xx = r.left + r.width / 2 - x, yy = r.top + r.height / 2 - y;
       const main = (horizontal ? xx : yy) * direction, side = Math.abs(horizontal ? yy : xx);

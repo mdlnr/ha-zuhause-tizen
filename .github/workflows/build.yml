@@ -33,6 +33,15 @@ jobs:
         working-directory: ha_zuhause
         timeout-minutes: 2
         run: npm test
+      - name: Check remote navigation in Chrome
+        working-directory: ha_zuhause
+        timeout-minutes: 2
+        run: |
+          node scripts/preview.mjs &
+          preview=$!
+          trap 'kill "$preview"' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/ -o /dev/null
+          node browser/remote.mjs
       - working-directory: ha_zuhause
         run: |
           npm run prepare:tizen

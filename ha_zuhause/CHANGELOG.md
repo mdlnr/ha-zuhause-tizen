@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- Let the remote focus read-only cards and keep Left and Right on the same row. OK still controls only actionable cards.
+- Preserve focus on readings when Home Assistant refreshes their values. Only the TV widget needs updating from 1.7.0.
+
 ## 1.7.0
 
 - Show type-specific cards with large readings, switches, media controls, window status and dimming for authorized lights.
