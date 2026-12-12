@@ -19,7 +19,7 @@ export class HlsMedia {
 
   async open(entity, requestId) {
     this.stop();
-    const job = { requestId, key: randomBytes(24).toString("hex"), touched: Date.now() };
+    const job = { entity, requestId, key: randomBytes(24).toString("hex"), touched: Date.now() };
     this.active = job;
     try {
       if (!ffmpeg) throw new Error("ffmpeg_missing");

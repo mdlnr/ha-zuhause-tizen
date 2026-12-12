@@ -170,11 +170,13 @@ $("config").onsubmit = async event => {
     doorbellEntity: $("doorbell-entity").value, doorbellCamera: $("doorbell-camera").value,
     doorbellSeconds: Number($("seconds").value)
   };
-  // Editing another field must not silently remove disabled selections or
+  // Editing another field must not silently remove inactive or hidden selections or
   // switch a manually selected camera list to automatic discovery.
   setupSections.forEach(([key]) => {
     const inactive = model.config[key].filter(id => model.disabledSelections.includes(id));
-    c[key] = [...selections[key], ...inactive];
+    const keep = new Set([...selections[key], ...inactive]);
+    c[key] = [...model.config[key].filter(id => keep.has(id)),
+      ...[...selections[key]].filter(id => !model.config[key].includes(id))];
   });
   for (const key of ["electricity", "gas", "doorbellEntity", "doorbellCamera"]) {
     if (!c[key] && model.disabledSelections.includes(model.config[key])) c[key] = model.config[key];

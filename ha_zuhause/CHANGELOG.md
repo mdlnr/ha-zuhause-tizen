@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2
+
+- Show only active, visible entities across the dashboard and setup. Hide devices with no remaining TV entries. Keep all rooms and preserve saved selections.
+- Refresh calendars, statistics and camera access when visibility or availability changes. Off and idle states remain valid.
+- Update the Home Assistant app and pair the TV again. The 1.7.1 TV widget stays compatible.
+
 ## 1.7.1
 
 - Let the remote focus read-only cards and keep Left and Right on the same row. OK still controls only actionable cards.

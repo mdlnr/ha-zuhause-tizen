@@ -36,20 +36,36 @@ export function configuration(input) {
   };
 }
 
-// Registry disablement is independent of temporary "unavailable" states.
-export function isDisabled(entry) {
-  return !!(entry?.disabled_by || entry?.disabled === true);
+function excluded(entry) {
+  return !!(entry?.disabled_by || entry?.hidden_by || entry?.disabled === true ||
+    entry?.hidden === true || entry?.visible === false);
 }
 
-export function entityDisabled(ha, id) {
+// Off, idle, closed and numeric zero are valid states. Entities created without
+// a registry entry can still be active (for example, dynamically added sensors).
+export function entityVisible(ha, id, state = ha.states.get(id)) {
+  if (ha.visibilityReady === false || !state || typeof state.state !== "string" ||
+      !state.state.trim() || ["unavailable", "unknown"].includes(state.state) ||
+      state.attributes?.restored === true || state.attributes?.hidden === true) return false;
   const entry = ha.entities.get(id);
-  return isDisabled(entry) || isDisabled(ha.devices.get(entry?.device_id));
+  return !excluded(entry) && !excluded(ha.devices.get(entry?.device_id));
+}
+
+// External recorder statistics use a colon and have no corresponding HA state.
+function sourceVisible(ha, id) {
+  return id.includes(":") || entityVisible(ha, id);
+}
+
+export function inactiveSelections(ha, config) {
+  const ids = [...config.calendars, ...config.favorites, ...config.heating, ...config.cameras,
+    ...config.controls, config.doorbellEntity, config.doorbellCamera, config.electricity, config.gas];
+  return [...new Set(ids.filter(id => id && !sourceVisible(ha, id)))];
 }
 
 export function asEntity(state, ha) {
   if (!state?.entity_id || !entityPattern.test(state.entity_id)) return null;
   const id = state.entity_id;
-  if (entityDisabled(ha, id)) return null;
+  if (!entityVisible(ha, id, state)) return null;
   const domain = id.split(".")[0];
   const a = state.attributes || {};
   const registry = ha.entities.get(id);
@@ -63,13 +79,12 @@ export function asEntity(state, ha) {
   const dimmable = domain === "light" && (Array.isArray(a.supported_color_modes)
     ? a.supported_color_modes.some(mode => ["brightness","color_temp","hs","rgb","rgbw","rgbww","xy","white"].includes(mode))
     : Number.isFinite(a.brightness));
-  const available = !["unavailable", "unknown"].includes(state.state);
   return {
     id, domain, name: cleanText(registry?.name || a.friendly_name || id.split(".")[1].replace(/_/g, " ")),
     areaId: cleanText(registry?.area_id || dev?.area_id),
     area: cleanText(ha.areas.get(registry?.area_id || dev?.area_id)),
-    state: available ? cleanText(state.state, 88) : "",
-    available, numeric,
+    state: cleanText(state.state, 88),
+    available: true, numeric,
     unit: cleanText(a.unit_of_measurement || a.temperature_unit, 15),
     kind: cleanText(a.device_class, 24),
     platform: cleanText(registry?.platform, 24),
@@ -130,7 +145,7 @@ export function registeredRooms(ha) {
 function deviceInventory(ha, items) {
   const devices = new Map();
   for (const [key, device] of ha.devices) {
-    if (isDisabled(device)) continue;
+    if (excluded(device)) continue;
     devices.set(key, {
       key: createHash("sha256").update(key).digest("hex").slice(0, 16),
       name: cleanText(device.name_by_user) || cleanText(device.name) || cleanText(device.model) || "Unbenanntes Gerät",
@@ -143,7 +158,7 @@ function deviceInventory(ha, items) {
     if (device) device.ids.push(item.id);
     else standalone.push(item.id);
   }
-  const sorted = [...devices.values()].sort((a,b) => Number(!a.area) - Number(!b.area) ||
+  const sorted = [...devices.values()].filter(d => d.ids.length).sort((a,b) => Number(!a.area) - Number(!b.area) ||
     a.area.localeCompare(b.area, "de") || a.name.localeCompare(b.name, "de", { numeric:true }));
   return { devices: sorted, standalone };
 }
@@ -153,19 +168,19 @@ export function snapshot(ha, config, energy, bell, agenda = null, includeDevices
   const map = new Map(all.map(e => [e.id, e]));
   const select = ids => ids.map(id => map.get(id)).filter(Boolean);
   const heating = config.heating.length ? select(config.heating) : all.filter(e => e.autoHeating)
-    .sort((a, b) => Number(b.available) - Number(a.available) || Number(b.domain === "climate") - Number(a.domain === "climate"));
+    .sort((a, b) => Number(b.domain === "climate") - Number(a.domain === "climate"));
   // Keep the selected room usable with an existing heating-only selection.
-  const roomTemperature = e => e.available && e.areaId === config.homeArea &&
+  const roomTemperature = e => e.areaId === config.homeArea &&
     (e.domain === "climate" && e.current !== null || e.kind === "temperature" && e.numeric !== null);
   if (config.homeArea && !heating.some(roomTemperature)) {
     const extra = all.find(e => e.autoHeating && roomTemperature(e));
     if (extra) heating.push(extra);
   }
   const allLights = all.filter(e => e.domain === "light");
-  const lights = allLights.filter(e => e.available && !/segment\s*\d+/i.test(e.name));
+  const lights = allLights.filter(e => !/segment\s*\d+/i.test(e.name));
   const favorites = config.favorites.length ? select(config.favorites) : [
-    ...all.filter(e => e.domain === "weather" && e.available).slice(0, 1),
-    ...heating.filter(e => e.available).slice(0, 3),
+    ...all.filter(e => e.domain === "weather").slice(0, 1),
+    ...heating.slice(0, 3),
     ...lights.slice(0, 4)
   ];
   // Room discovery and write permission are independent. Send extra readings
@@ -188,13 +203,13 @@ export function snapshot(ha, config, energy, bell, agenda = null, includeDevices
     cameras: visibleCameras, heating, favorites,
     controls,
     lightSummary: { count: allLights.length, on: allLights.filter(e => e.state === "on").length,
-      unavailable: allLights.some(e => !e.available) },
-    controlEnabled: config.controls.length > 0,
+      unavailable: false },
+    controlEnabled: config.controls.length > 0 && controls.length > 0,
     homeArea: config.homeArea,
-    weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather" && e.available) || null,
+    weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather") || null,
     windows,
     entrance, agenda: ha.ready ? agenda : null,
-    energy, bell: entrance && !entityDisabled(ha, config.doorbellEntity) ? bell : null
+    energy, bell: entrance && entityVisible(ha, config.doorbellEntity) ? bell : null
   };
 }
 
@@ -226,7 +241,7 @@ export function energyIds(config, energySources, ha) {
   const byType = type => energySources.filter(source => source.type === type);
   const grid = byType("grid").flatMap(source => (source.flow_from || []).map(flow => flow.stat_energy_from));
   const gas = byType("gas").map(source => source.stat_energy_from);
-  const group = (ids, manual) => [...new Set((manual ? [manual] : ids).filter(id => typeof id === "string" && statisticPattern.test(id) && (!ha || !entityDisabled(ha, id))))];
+  const group = (ids, manual) => [...new Set((manual ? [manual] : ids).filter(id => typeof id === "string" && statisticPattern.test(id) && (!ha || sourceVisible(ha, id))))];
   return { electricity: group(grid, config.electricity), gas: group(gas, config.gas) };
 }
 

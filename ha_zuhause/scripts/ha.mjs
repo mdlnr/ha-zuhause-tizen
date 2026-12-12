@@ -23,6 +23,7 @@ export class HomeAssistant {
   pending = new Map();
   eventId = 0;
   registrySubscriptions = new Set();
+  visibilityReady = false;
   retry = 2000;
   onStateChange = () => {};
 
@@ -187,7 +188,8 @@ export class HomeAssistant {
     const socket = this.socket;
     const generation = this.registryGeneration = (this.registryGeneration || 0) + 1;
     const list = (name, key, value, previous) => this.call("config/" + name + "_registry/list")
-      .then(rows => new Map(rows.map(row => [row[key], value(row)]))).catch(() => previous);
+      .then(rows => new Map(rows.map(row => [row[key], value(row)])))
+      .catch(() => name === "entity" || name === "device" ? null : previous);
     const [areas, floors, entities, devices] = await Promise.all([
       list("area", "area_id", row => row, this.areaRegistry),
       list("floor", "floor_id", row => row, this.floors),
@@ -198,8 +200,14 @@ export class HomeAssistant {
     this.areaRegistry = areas;
     this.areas = new Map(Array.from(areas, ([id, row]) => [id, row.name]));
     this.floors = floors;
-    this.entities = entities;
-    this.devices = devices;
+    // Never interpret a failed registry read as permission to show every state.
+    this.visibilityReady = !!(entities && devices);
+    if (entities) this.entities = entities;
+    if (devices) this.devices = devices;
+    if (!this.visibilityReady && socket) {
+      clearTimeout(this.registryTimer);
+      this.registryTimer = setTimeout(() => this.refreshRegistries(), 10000);
+    }
     if (this.ready) this.onRegistryChange?.();
   }
 

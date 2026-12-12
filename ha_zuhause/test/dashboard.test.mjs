@@ -34,6 +34,7 @@ test("device control requires an online, available and explicitly enabled entity
 
 test("energy sources follow HA, can be overridden and preserve missing days", async () => {
   const ha = demoAssistant();
+  for (const id of ["sensor.grid", "sensor.gas"]) ha.states.set(id,{ entity_id:id, state:"0" });
   ha.energySources = [{type:"grid",flow_from:[{stat_energy_from:"sensor.grid"}]},
     {type:"gas",stat_energy_from:"sensor.gas"}];
   assert.deepEqual(energyIds(configuration({electricity:"sensor.other"}), ha.energySources),

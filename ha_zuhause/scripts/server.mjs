@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
-import { asEntity, catalog, isDisabled, entityDisabled, energyIds, cameras, configuration, controlAction, energyData, registeredFloors, registeredRooms, snapshot } from "./model.mjs";
+import { asEntity, catalog, entityVisible, inactiveSelections, energyIds, cameras, configuration, controlAction, energyData, registeredFloors, registeredRooms, snapshot } from "./model.mjs";
 import { hubPreview, hubImage } from "./hub.mjs";
 import { fetchAgenda } from "./agenda.mjs";
 import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
@@ -53,7 +53,9 @@ const home = demo ? demoAssistant() : new HomeAssistant(haOrigin, {
   },
   onConnection: () => {
     authorization.length = 0;
-    console.log("Home Assistant verbunden. " + home.states.size + " Entitäten empfangen.");
+    console.log("Home Assistant verbunden. " + catalog(home).length + " aktive, sichtbare Einträge.");
+    energy = agenda = null;
+    clearInactiveMedia();
     refreshEnergy();
     refreshAgenda();
   }
@@ -76,7 +78,7 @@ energyTimer.unref();
 let agenda = null;
 let agendaRequest = 0;
 let calendarSourcesKey = "";
-const calendarKey = () => config.calendars.filter(id => !entityDisabled(home, id)).join(",");
+const calendarKey = () => config.calendars.filter(id => entityVisible(home, id)).join(",");
 async function refreshAgenda() {
   const generation = ++agendaRequest;
   calendarSourcesKey = calendarKey();
@@ -95,8 +97,14 @@ const agendaTimer = setInterval(refreshAgenda, 60000);
 agendaTimer.unref();
 if (demo) await Promise.all([refreshEnergy(), refreshAgenda()]);
 
-// Immediately invalidate cached values when a selected source is disabled.
-home.onRegistryChange = () => {
+// Do not retain calendar events, energy history or streams after a source disappears.
+function clearInactiveMedia() {
+  const stream = media.active?.entity;
+  if (stream && stream !== "pattern" && !entityVisible(home, stream)) media.stop();
+  if (bell && (!entityVisible(home, config.doorbellEntity) || !entityVisible(home, bell.cameraId))) bell = null;
+}
+function refreshVisibility() {
+  clearInactiveMedia();
   if (calendarSourcesKey !== calendarKey()) {
     agenda = null;
     refreshAgenda();
@@ -105,10 +113,14 @@ home.onRegistryChange = () => {
     energy = null;
     refreshEnergy();
   }
-};
+}
+home.onRegistryChange = refreshVisibility;
 home.onStateChange = ({ entity_id, old_state, new_state }) => {
+  if (entityVisible(home, entity_id, old_state ?? null) !== entityVisible(home, entity_id, new_state ?? null)) {
+    refreshVisibility();
+  }
   if (entity_id !== config.doorbellEntity || !config.doorbellCamera || !old_state || !new_state) return;
-  if (entityDisabled(home, entity_id) || entityDisabled(home, config.doorbellCamera)) return;
+  if (!entityVisible(home, entity_id) || !entityVisible(home, config.doorbellCamera)) return;
   const before = old_state.state;
   const after = new_state.state;
   if (before === after || ["unknown", "unavailable"].includes(before) || ["unknown", "unavailable"].includes(after)) return;
@@ -238,9 +250,10 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/admin/")) {
       if (!adminSurface || !same(token, adminKey)) return json(res, 401, { error: "setup_login_required" });
       if (method === "GET" && path === "/admin/config") {
-        return json(res, 200, { config, catalog: catalog(home), deviceCount: [...home.devices.values()].filter(d => !isDisabled(d)).length,
+        const devices = snapshot(home, config, null, null, null, true).inventory.devices;
+        return json(res, 200, { config, catalog: catalog(home), deviceCount: devices.length,
           registryCount: home.devices.size,
-          disabledSelections: Object.values(config).flat().filter(id => typeof id === "string" && entityDisabled(home, id)),
+          disabledSelections: inactiveSelections(home, config),
           areas: registeredRooms(home), floors: registeredFloors(home),
           agendaStatus: agenda?.status, appointmentCount: agenda?.items.length, status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
       }

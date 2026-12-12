@@ -1,4 +1,4 @@
-import { entityDisabled } from "./model.mjs";
+import { entityVisible } from "./model.mjs";
 
 // Home Assistant sends an exclusive end date for all-day events. Compare local
 // calendar keys, so a change of UTC offset never adds or removes a day.
@@ -54,7 +54,7 @@ function midnight(day, zone) {
 }
 
 export async function fetchAgenda(ha, ids, now, zone) {
-  ids = ids.filter(id => !entityDisabled(ha, id));
+  ids = ids.filter(id => entityVisible(ha, id));
   const sources = ids.map(id => {
     const name = String(ha.entities.get(id)?.name || ha.states.get(id)?.attributes?.friendly_name || "Kalender");
     return [id, /https?:|@/i.test(name) ? "Kalender" : name.slice(0, 50)];

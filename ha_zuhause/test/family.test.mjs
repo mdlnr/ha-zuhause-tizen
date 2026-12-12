@@ -24,12 +24,12 @@ test("entity area overrides its device, falls back to device, then to unassigned
   assert.equal(asEntity(e, ha).areaId, "");
 });
 
-test("dashboard keeps selected room and reports unavailable window sensors", () => {
+test("dashboard keeps selected room and omits unavailable window sensors", () => {
   const ha = demoAssistant();
   ha.states.get("binary_sensor.demo_window").state = "unavailable";
   const data = snapshot(ha, configuration({ ...demoConfig, homeArea: "living" }), null, null);
   assert.equal(data.homeArea,"living");
-  assert.equal(data.windows[0].available,false);
+  assert.deepEqual(data.windows, []);
   assert.equal(data.weather.current,2);
   assert.equal(data.entrance,demoConfig.doorbellCamera);
   assert.ok(data.heating.some(e=>e.areaId === data.homeArea));
@@ -100,6 +100,11 @@ test("area rename is refreshed and registry failures preserve the last known roo
     throw new Error("offline");
   };
   await ha.refreshRegistries();
+  assert.equal(ha.areas.get("fixture"), "Büro");
+  assert.equal(asEntity(state, ha), null, "failed visibility read must not expose stale states");
+  ha.call = async type => type.includes("entity_registry") ? [{entity_id:state.entity_id, area_id:"fixture"}] :
+    type.includes("area_registry") ? [{area_id:"fixture",name:"Büro"}] : [];
+  await ha.refreshRegistries();
   assert.equal(asEntity(state, ha).area, "Büro");
 });
 
@@ -129,7 +134,7 @@ test("seven-day calendar spans the year boundary and handles exclusive multi-day
   ]);
 });
 
-test("the paired directory lists every enabled registry device without widening the control list", () => {
+test("the paired directory lists only devices with visible dashboard entries without widening the control list", () => {
   const ha = demoAssistant();
   const config = configuration({ controls:["light.demo_wohnzimmer"], cameras:["camera.demo_garten"] });
   ha.devices.set("private-key", { name_by_user:"Lamp", name:"Factory name", serial_number:"private serial" });
@@ -140,7 +145,8 @@ test("the paired directory lists every enabled registry device without widening 
   ha.entities.set("sensor.note",{device_id:"private-key"});
   const data = snapshot(ha, config, null, null, null, true);
   const { devices, standalone } = data.inventory;
-  assert.equal(devices.length, ha.devices.size - 1);
+  assert.ok(devices.every(d => d.ids.length));
+  assert.ok(!devices.some(d => d.name === "Zentrale"));
   assert.equal(new Set(devices.map(d => d.key)).size, devices.length);
   assert.deepEqual(devices.find(d => d.name === "Lamp").ids.sort(), ["light.demo_buero","switch.demo_steckdose"]);
   assert.ok(!devices.some(d => d.name === "Old bridge"));
@@ -178,8 +184,8 @@ test("disabled parents and entities are excluded even when stale states remain",
   ha.states.get("light.demo_buero").state = "unavailable";
   const result = snapshot(ha, config, null, {cameraId:camera}, null, true);
   assert.doesNotMatch(JSON.stringify(result), /light.demo_wohnzimmer|light.demo_flur|camera.demo_aqara_g4/);
-  assert.equal(result.lightSummary.count, 2);
-  assert.ok(result.roomReadings.some(e => e.id === "light.demo_buero" && !e.available));
+  assert.equal(result.lightSummary.count, 1);
+  assert.doesNotMatch(JSON.stringify(result), /light.demo_buero/);
   assert.equal(result.controls.length,0);
   assert.equal(controlAction(ha,config.controls,{id:lamp,action:"turn_off"}),null);
   parent.disabled_by = null;
