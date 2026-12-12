@@ -108,20 +108,21 @@ function render() {
   };
   if (configurationDirty) return;
   const c = model.config;
+  const visible = id => model.disabledSelections.includes(id) ? "" : id;
   $("title").value = c.title;
-  $("electricity").value = c.electricity;
-  $("gas").value = c.gas;
+  $("electricity").value = visible(c.electricity);
+  $("gas").value = visible(c.gas);
   $("seconds").value = c.doorbellSeconds;
   const areas = new Map(model.areas.map(e => [e.areaId, e.area]));
   choices("home-area", Array.from(areas, ([id, name]) => ({ id, name })), c.homeArea);
   $("home-area").firstElementChild.textContent = "Automatisch";
   $("selectors").replaceChildren();
   setupSections.forEach(([key, title, desc, predicate]) => {
-    selections[key] = new Set(c[key]);
+    selections[key] = new Set(c[key].filter(visible));
     $("selectors").append(selection(key, title, desc, predicate));
   });
-  choices("doorbell-entity", model.catalog.filter(e => ["binary_sensor", "event"].includes(e.domain)), c.doorbellEntity);
-  choices("doorbell-camera", model.catalog.filter(e => e.domain === "camera"), c.doorbellCamera);
+  choices("doorbell-entity", model.catalog.filter(e => ["binary_sensor", "event"].includes(e.domain)), visible(c.doorbellEntity));
+  choices("doorbell-camera", model.catalog.filter(e => e.domain === "camera"), visible(c.doorbellCamera));
   const energy = $("energy-options");
   energy.replaceChildren();
   model.catalog.filter(e => /^(energy|gas|volume)$/.test(e.kind) || /^(kWh|Wh|m³)$/i.test(e.unit)).forEach(e => {
@@ -169,7 +170,15 @@ $("config").onsubmit = async event => {
     doorbellEntity: $("doorbell-entity").value, doorbellCamera: $("doorbell-camera").value,
     doorbellSeconds: Number($("seconds").value)
   };
-  setupSections.forEach(([key]) => c[key] = [...selections[key]]);
+  // Editing another field must not silently remove disabled selections or
+  // switch a manually selected camera list to automatic discovery.
+  setupSections.forEach(([key]) => {
+    const inactive = model.config[key].filter(id => model.disabledSelections.includes(id));
+    c[key] = [...selections[key], ...inactive];
+  });
+  for (const key of ["electricity", "gas", "doorbellEntity", "doorbellCamera"]) {
+    if (!c[key] && model.disabledSelections.includes(model.config[key])) c[key] = model.config[key];
+  }
   try {
     await api("/admin/config", c);
     configurationDirty = false;

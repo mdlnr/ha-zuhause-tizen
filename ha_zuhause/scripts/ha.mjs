@@ -195,6 +195,7 @@ export class HomeAssistant {
     this.areas = areas;
     this.entities = entities;
     this.devices = devices;
+    if (this.ready) this.onRegistryChange?.();
   }
 
   async bootstrap() {

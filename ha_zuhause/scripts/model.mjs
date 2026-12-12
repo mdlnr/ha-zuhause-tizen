@@ -35,9 +35,20 @@ export function configuration(input) {
   };
 }
 
+// Registry disablement is independent of temporary "unavailable" states.
+export function isDisabled(entry) {
+  return !!(entry?.disabled_by || entry?.disabled === true);
+}
+
+export function entityDisabled(ha, id) {
+  const entry = ha.entities.get(id);
+  return isDisabled(entry) || isDisabled(ha.devices.get(entry?.device_id));
+}
+
 export function asEntity(state, ha) {
   if (!state?.entity_id || !entityPattern.test(state.entity_id)) return null;
   const id = state.entity_id;
+  if (entityDisabled(ha, id)) return null;
   const domain = id.split(".")[0];
   const a = state.attributes || {};
   const registry = ha.entities.get(id);
@@ -92,10 +103,11 @@ export function registeredRooms(ha) {
 function deviceInventory(ha, items) {
   const devices = new Map();
   for (const [key, device] of ha.devices) {
+    if (isDisabled(device)) continue;
     devices.set(key, {
       key: createHash("sha256").update(key).digest("hex").slice(0, 16),
       name: cleanText(device.name_by_user) || cleanText(device.name) || cleanText(device.model) || "Unbenanntes Gerät",
-      area: cleanText(ha.areas.get(device.area_id)), ids: [], disabled: !!device.disabled_by
+      area: cleanText(ha.areas.get(device.area_id)), ids: []
     });
   }
   const standalone = [];
@@ -133,6 +145,7 @@ export function snapshot(ha, config, energy, bell, agenda = null, includeDevices
   // only for household device classes, never arbitrary states or camera URLs.
   const controls = config.controls.length ? select(config.controls) : lights;
   const visibleCameras = cameras(all, config);
+  const entrance = visibleCameras.some(e => e.id === config.doorbellCamera) ? config.doorbellCamera : "";
   const windows = all.filter(e => e.domain === "binary_sensor" && e.kind === "window");
   const shown = new Set([...heating, ...favorites, ...controls, ...visibleCameras, ...windows].map(e => e.id));
   const readings = all.filter(e => !shown.has(e.id) && (
@@ -153,8 +166,8 @@ export function snapshot(ha, config, energy, bell, agenda = null, includeDevices
     homeArea: config.homeArea,
     weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather" && e.available) || null,
     windows,
-    entrance: config.doorbellCamera, agenda: ha.ready ? agenda : null,
-    energy, bell
+    entrance, agenda: ha.ready ? agenda : null,
+    energy, bell: entrance && !entityDisabled(ha, config.doorbellEntity) ? bell : null
   };
 }
 
@@ -178,18 +191,18 @@ export function controlAction(ha, allowedIds, { id, action, value } = {}) {
   return null;
 }
 
-export function energyIds(config, energySources) {
+export function energyIds(config, energySources, ha) {
   const byType = type => energySources.filter(source => source.type === type);
   const grid = byType("grid").flatMap(source => (source.flow_from || []).map(flow => flow.stat_energy_from));
   const gas = byType("gas").map(source => source.stat_energy_from);
-  const group = (ids, manual) => [...new Set((manual ? [manual] : ids).filter(id => typeof id === "string" && statisticPattern.test(id)))];
+  const group = (ids, manual) => [...new Set((manual ? [manual] : ids).filter(id => typeof id === "string" && statisticPattern.test(id) && (!ha || !entityDisabled(ha, id))))];
   return { electricity: group(grid, config.electricity), gas: group(gas, config.gas) };
 }
 
 const dayKey = (date, zone) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date));
 
 export async function energyData(ha, config, now = new Date(), zone = "Europe/Berlin") {
-  const groups = energyIds(config, ha.energySources);
+  const groups = energyIds(config, ha.energySources, ha);
   const empty = { electricity: { unit: "kWh", days: [] }, gas: { unit: "", days: [] } };
   const ids = [...new Set([...groups.electricity, ...groups.gas])];
   if (!ids.length) return empty;

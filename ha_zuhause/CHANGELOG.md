@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- Hide disabled devices and entities, including child entities of disabled devices. Keep temporarily offline devices visible.
+- Show today and the following six days with event counts and a complete, scrollable list for the selected date.
+- Include finished events in the day view and keep the three home previews current. Remove the 200-event cutoff.
+- Request local calendar days from Home Assistant across daylight-saving changes.
+
 ## 1.4.0
 
 - Browse all registered devices, including devices with no room or supported readings. Keep device controls restricted to the configured selection.

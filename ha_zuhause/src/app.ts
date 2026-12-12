@@ -6,8 +6,8 @@ interface Entity {
 
 interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
 interface Area { areaId: string; area: string; }
-interface Appointment { day?: string; through?: string; time: string; end: string; title: string; label: string; }
-interface Device { key: string; name: string; area: string; ids: string[]; disabled: boolean; }
+interface Appointment { ended?: boolean; day?: string; through?: string; time: string; end: string; title: string; label: string; }
+interface Device { key: string; name: string; area: string; ids: string[]; disabled?: boolean; }
 interface Snapshot {
   inventory?: { devices: Device[]; standalone: string[] };
   areas?: Area[]; roomReadings?: Entity[];
@@ -162,7 +162,7 @@ interface Window {
   let roomId = "";
   let roomsPage = 0;
   let roomReturn = "";
-  let detail = 0;
+  let agendaScroll = 0;
   let selectedDay = "";
   let deviceFilter = "all";
   let deviceKey = "";
@@ -172,6 +172,7 @@ interface Window {
   function navigation(to: Page, target = ""): void {
     if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
     if (page !== to) pageIndex = 0;
+    if (to === "agenda" && !target) { selectedDay = ""; agendaScroll = 0; }
     if (to === "devices") {
       deviceFilter = target === "lights" ? "lights" : "all";
       deviceKey = "";
@@ -198,7 +199,7 @@ interface Window {
     root.hidden = page === "home" || !token;
     if (!root.childNodes.length) {
       pages.forEach(info => {
-        const node = button("nav-" + info.id, "nav", "", () => navigation(info.id, "nav-" + info.id));
+        const node = button("nav-" + info.id, "nav", "", () => navigation(info.id, info.id === "agenda" ? "" : "nav-" + info.id));
         root.appendChild(add(node, icon(info.icon), el("span", "", info.label)));
       });
     }
@@ -336,7 +337,7 @@ interface Window {
     const day = eventDay(item, today);
     const row = button("event-" + i, "event", "", () => {
       selectedDay = day;
-      detail = state && state.agenda ? dayEvents(state.agenda.items, today, day).indexOf(item) : 0;
+      agendaScroll = 0;
       navigation("agenda", "day-" + day);
     });
     const when = el("span", "event-time" + (item.time.length > 5 ? " day" : ""), item.time);
@@ -368,60 +369,109 @@ interface Window {
         "In der Einrichtung kannst du Familienkalender auswählen.");
     }
     const today = a.day || dayKey(currentTime());
-    const limit = a.days || 28;
-    if (selectedDay < today || selectedDay >= offsetDay(today, limit)) { selectedDay = today; detail = 0; }
+    if (selectedDay < today || selectedDay >= offsetDay(today, 7)) {
+      selectedDay = today;
+      agendaScroll = 0;
+    }
     const panel = el("div", "calendar-panel");
-    const calendar = el("div", "calendar-grid");
-    const first = calendarDate(today).getDay();
-    const weekdays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-    for (let col = 0; col < 7; col++) calendar.appendChild(el("div", "weekday", weekdays[(first + col) % 7]));
-    const aside = el("article", "details");
-    function describe(day: string): void {
-      if (selectedDay !== day) detail = 0;
+    const week = el("div", "calendar-week");
+    const schedule = el("section", "schedule");
+    const date = el("h2");
+    const total = el("span");
+    const list = el("ol", "schedule-list");
+    const hint = el("p", "calendar-hint");
+    list.id = "schedule";
+    list.tabIndex = -1;
+    list.onscroll = () => { if (list.parentNode && content.contains(list)) agendaScroll = list.scrollTop; };
+    add(schedule, add(el("div", "schedule-head"), date, total), list, hint);
+    content.appendChild(add(panel, week, schedule));
+    const days: HTMLButtonElement[] = [];
+    let selectedIndex = 0;
+    function showDay(index: number): void {
+      const day = offsetDay(today, index);
+      if (selectedDay !== day) agendaScroll = 0;
       selectedDay = day;
+      days.forEach((tile, i) => tile.setAttribute("aria-pressed", String(i === index)));
       const events = dayEvents(a!.items, today, day);
-      if (detail < 0 || detail >= events.length) detail = 0;
-      const date = calendarDate(day).toLocaleDateString("de-DE", {weekday:"long",day:"numeric",month:"long"});
-      aside.textContent = "";
-      add(aside, el("p", "", date));
-      if (!events.length) {
-        add(aside, el("h2", "", a!.status === "error" ? "Kalender nicht erreichbar" : "Keine Termine"));
-        return;
-      }
-      const item = events[detail];
-      const time = day > eventDay(item,today) ? "Fortsetzung" : item.time;
-      add(aside, el("strong", "", time + (item.end && (!item.through || day === item.through) ? " – " + item.end : "")),
-        el("h2", "", item.title), el("p", "", item.label));
-      if (events.length > 1) add(aside, el("small", "", (detail + 1) + " von " + events.length + "   ·   OK für nächsten Termin"));
-    }
-    for (let i=0; i<limit; i++) {
-      const key = offsetDay(today,i);
-      const count = dayEvents(a.items, today, key).length;
-      const tile = button("day-" + key, "calendar-day" + (!i ? " today" : ""), "", () => {
-        if (selectedDay === key && count > 1) detail = (detail + 1) % count;
-        describe(key);
+      date.textContent = calendarDate(day).toLocaleDateString("de-DE", {weekday:"long", day:"numeric", month:"long"});
+      total.textContent = events.length + (events.length === 1 ? " Termin" : " Termine");
+      list.setAttribute("aria-label", date.textContent);
+      list.textContent = "";
+      if (!events.length) list.appendChild(el("li", "schedule-empty",
+        a!.status === "error" ? "Kalender nicht erreichbar" : "Keine Termine an diesem Tag"));
+      events.forEach(item => {
+        const allDay = item.time === "Ganztags";
+        const time = !allDay && day > eventDay(item, today) ? "Fortsetzung" : item.time;
+        const when = el("div", "schedule-time" + (time.length > 5 ? " wide" : ""), time);
+        if (item.end && (!item.through || day === item.through)) when.appendChild(el("small", "", "bis " + item.end));
+        list.appendChild(add(el("li", "appointment" + (item.ended ? " ended" : "")), when,
+          add(el("div", "schedule-copy"), el("strong", "", item.title), el("small", "", item.label))));
       });
-      tile.onfocus = () => describe(key);
-      add(tile, el("b", "", key.slice(8) + "." + key.slice(5,7) + "."), el("small", "", count ? String(count) : ""));
-      calendar.appendChild(tile);
+      list.scrollTop = agendaScroll;
+      const scrollable = list.scrollHeight > list.clientHeight;
+      hint.textContent = (a!.status === "error" ? "Ein Kalender ist nicht erreichbar.   " : "") +
+        (scrollable ? "OK  ·  Liste auswählen      ↑ ↓  ·  Scrollen      ←  ·  Zurück" : "↑ ↓  ·  Tag auswählen");
     }
-    describe(selectedDay);
-    add(panel,calendar,aside);
-    content.appendChild(panel);
-    content.appendChild(el("p","calendar-hint",a.status === "error" ? "Ein Kalender ist nicht erreichbar." : "Heute und die nächsten 27 Tage   ·   Pfeiltasten zum Auswählen"));
+    for (let i = 0; i < 7; i++) {
+      const day = offsetDay(today, i);
+      if (day === selectedDay) selectedIndex = i;
+      const count = dayEvents(a.items, today, day).length;
+      const name = i === 0 ? "Heute" : i === 1 ? "Morgen" : calendarDate(day).toLocaleDateString("de-DE", {weekday:"long"});
+      const tile = button("day-" + day, "calendar-day", "", () => {
+        if (selectedDay !== day) showDay(i);
+        if (list.scrollHeight > list.clientHeight) list.focus();
+      });
+      tile.onfocus = () => { if (selectedDay !== day) showDay(i); };
+      add(tile, el("strong", "", name), el("span", "", day.slice(8) + "." + day.slice(5,7) + "."),
+        el("small", count ? "has-events" : "", String(count)));
+      week.appendChild(tile);
+      days.push(tile);
+    }
+    showDay(selectedIndex);
+  }
+  function moveAgenda(focus: HTMLElement, key: number): boolean {
+    const day = byId("day-" + selectedDay);
+    if (!day) return false;
+    if (focus.id === "schedule") {
+      if (key === 37) day.focus();
+      if (key === 38 || key === 40) {
+        const rows = focus.children;
+        // Scroll to a row boundary so wrapped titles stay readable.
+        const top = focus.scrollTop;
+        let target = 0;
+        for (let i = 0; i < rows.length; i++) {
+          const y = (rows[i] as HTMLElement).offsetTop;
+          if (key === 40 && y > top + 1) { target = y; break; }
+          if (key === 38 && y >= top - 1) break;
+          target = y;
+        }
+        focus.scrollTop = target;
+        agendaScroll = focus.scrollTop;
+      }
+    } else if (focus.classList.contains("calendar-day")) {
+      if (key === 39) focus.click();
+      if (key === 38) (focus.previousElementSibling as HTMLElement || byId("brand")).focus();
+      if (key === 40) (focus.nextElementSibling as HTMLElement || byId("nav-agenda")).focus();
+    } else if ((focus.classList.contains("nav") && key === 38) || (focus.id === "brand" && key === 40)) {
+      day.focus();
+    } else return false;
+    return true;
   }
   function overview(s: Snapshot): void {
     const rows = el("div", "events");
     const a = s.agenda;
-    if (live() && a && a.items.length) {
+    const today = a && a.day || dayKey(currentTime());
+    const until = offsetDay(today, 7);
+    const upcoming = a ? a.items.filter(item => !item.ended && eventDay(item, today) < until) : [];
+    if (live() && a && upcoming.length) {
       rows.className += " timeline";
-      const events = a.items.slice(0, 3);
+      const events = upcoming.slice(0, 3);
       if (events.length > 1) {
         const line = el("span", "connector");
         line.style.height = (events.length - 1) * 173 + "px";
         rows.appendChild(line);
       }
-      events.forEach((item,i) => rows.appendChild(eventRow(item, i, a.day || dayKey(currentTime()))));
+      events.forEach((item,i) => rows.appendChild(eventRow(item, i, today)));
       if (a.status === "error") rows.appendChild(el("small", "", "Ein Kalender ist nicht erreichbar."));
     } else if (live() && a && a.status === "disabled" && s.favorites.length) {
       s.favorites.slice(0, 3).forEach((e, i) => {
@@ -431,7 +481,7 @@ interface Window {
         rows.appendChild(row);
       });
     } else {
-      const message = !live() ? "Verbindung unterbrochen" : a && a.status === "ready" ? "Heute keine weiteren Termine" :
+      const message = !live() ? "Verbindung unterbrochen" : a && a.status === "ready" ? "Keine weiteren Termine in den nächsten 7 Tagen" :
         a && a.status === "error" ? "Kalender nicht erreichbar" : a ? "Familienkalender einrichten" : "Kalender wird geladen";
       rows.appendChild(el("h2", "", message));
       if (!a || a.status !== "ready") rows.appendChild(button("configure", "primary", "Einrichtung", () => navigation("settings")));
@@ -546,13 +596,13 @@ interface Window {
     const byEntity: Record<string, Entity> = {};
     items.forEach(item => byEntity[item.id] = item);
     const members = (ids: string[]) => ids.map(id => byEntity[id]).filter(Boolean);
-    const devices = directory.devices;
+    const devices = directory.devices.filter(d => !d.disabled);
     const selectedDevice = devices.filter(d => d.key === deviceKey)[0];
     if (selectedDevice) {
       const entries = members(selectedDevice.ids);
       byId("page-title").textContent = selectedDevice.name;
       const label = selectedDevice.area || "Ohne Bereich";
-      if (!entries.length) empty(content, selectedDevice.disabled ? "Deaktiviert" : "Keine unterstützten Werte", label);
+      if (!entries.length) empty(content, "Keine unterstützten Werte", label);
       else entityPage(entries, label, true);
       return;
     }
@@ -590,7 +640,7 @@ interface Window {
           render("");
         });
         const writable = allowed.some(e => d.ids.indexOf(e.id) >= 0);
-        const info = d.disabled ? "Deaktiviert" : !d.ids.length ? "Keine TV-Werte" :
+        const info = !d.ids.length ? "Keine TV-Werte" :
           writable ? "Freigegeben" : d.ids.length === 1 ? stateName(byEntity[d.ids[0]]) : d.ids.length + " Werte";
         grid.appendChild(add(tile, el("small", "", d.area || "Ohne Bereich"),
           el("h3", "", d.name), el("div", writable ? "good" : "", info)));
@@ -767,7 +817,7 @@ interface Window {
     if (!viewer.hidden) closeViewer(false);
     page = pendingHubPage;
     pendingHubPage = null;
-    detail = 0;
+    agendaScroll = 0;
     selectedDay = "";
     pageIndex = 0;
     homeReturn = "";
@@ -844,6 +894,7 @@ interface Window {
     const buttons = (Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[])
       .filter(b => b.getClientRects().length > 0);
     const focus = document.activeElement as HTMLButtonElement;
+    if (page === "agenda" && viewer.hidden && moveAgenda(focus, key)) return;
     if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
     if (page === "home" && viewer.hidden && focus.classList.contains("mini")) {
       if (key === 40) (content.querySelector("button") as HTMLElement).focus();
@@ -912,6 +963,8 @@ interface Window {
       event.preventDefault();
       if (!viewer.hidden) {
         if (full) toggleFull(); else closeViewer();
+      } else if (page === "agenda" && document.activeElement === byId("schedule")) {
+        byId("day-" + selectedDay).focus();
       } else if (page === "devices" && deviceKey) {
         deviceKey = "";
         pageIndex = devicePage;

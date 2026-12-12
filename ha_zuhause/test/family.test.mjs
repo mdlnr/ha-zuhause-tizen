@@ -48,10 +48,13 @@ test("calendars are opt-in, bounded and never included in the favorites feed", a
     assert.equal(options.domain,"calendar");
     assert.equal(options.service,"get_events");
     assert.equal(options.return_response,true);
+    assert.equal(options.service_data.start_date_time,"2026-12-11T23:00:00.000Z");
+    assert.equal(options.service_data.end_date_time,"2026-12-18T23:00:00.000Z");
     assert.deepEqual(options.target.entity_id,[id]);
     return { response: { [id]: { events:[event("2026-12-12T09:30:00Z","2026-12-12T10:30:00Z","Swim")] } } };
   };
   const result = await fetchAgenda(ha, config.calendars, now, zone);
+  assert.equal(result.days, 7);
   assert.deepEqual(result.items,[{day:"2026-12-12",through:"2026-12-12",time:"10:30",end:"11:30",title:"Swim",label:"Mia"}]);
   assert.doesNotMatch(JSON.stringify(result),/private/);
   ha.ready = false;
@@ -69,7 +72,8 @@ test("today includes active events, exclusive all-day ends, and correct local da
     null
   ];
   const result = dailyAgenda({[id]:{events}},sources,now,zone);
-  assert.deepEqual(result.items.map(e=>[e.time,e.title]),[["Ganztags","Today"],["Jetzt","Ongoing"],["10:00","Later"]]);
+  assert.deepEqual(result.items.map(e=>[e.time,e.title]),[["Ganztags","Today"],["Jetzt","Ongoing"],["08:00","Over"],["10:00","Later"]]);
+  assert.equal(result.items[2].ended,true);
   assert.equal(dailyAgenda({},sources,now,zone).status,"error");
 });
 
@@ -111,21 +115,21 @@ test("every registered area survives an empty or restricted dashboard selection"
   assert.ok(!result.roomReadings.some(e => e.domain === "calendar"));
 });
 
-test("four-week calendar spans the year boundary and handles exclusive multi-day ends", () => {
+test("seven-day calendar spans the year boundary and handles exclusive multi-day ends", () => {
   const events = [
     event("2027-01-09","2027-01-10","Outside"),
     event("2027-01-08T22:30:00Z","2027-01-08T23:00:00Z","Last night"),
-    event("2026-12-24","2026-12-27","Holidays"),
-    event("2026-12-11","2026-12-14","Started")
+    event("2027-01-03","2027-01-06","Holidays"),
+    event("2026-12-31","2027-01-04","Started")
   ];
-  const result = dailyAgenda({[id]:{events}},sources,now,zone,28);
+  const result = dailyAgenda({[id]:{events}},sources,new Date("2027-01-02T09:00:00Z"),zone,7);
   assert.deepEqual(result.items.map(e=>[e.day,e.through,e.title]),[
-    ["2026-12-12","2026-12-13","Started"],["2026-12-24","2026-12-26","Holidays"],
+    ["2027-01-02","2027-01-03","Started"],["2027-01-03","2027-01-05","Holidays"],
     ["2027-01-08","2027-01-08","Last night"]
   ]);
 });
 
-test("the paired directory lists every registry device without widening the control list", () => {
+test("the paired directory lists every enabled registry device without widening the control list", () => {
   const ha = demoAssistant();
   const config = configuration({ controls:["light.demo_wohnzimmer"], cameras:["camera.demo_garten"] });
   ha.devices.set("private-key", { name_by_user:"Lamp", name:"Factory name", serial_number:"private serial" });
@@ -136,13 +140,51 @@ test("the paired directory lists every registry device without widening the cont
   ha.entities.set("sensor.note",{device_id:"private-key"});
   const data = snapshot(ha, config, null, null, null, true);
   const { devices, standalone } = data.inventory;
-  assert.equal(devices.length, ha.devices.size);
+  assert.equal(devices.length, ha.devices.size - 1);
   assert.equal(new Set(devices.map(d => d.key)).size, devices.length);
   assert.deepEqual(devices.find(d => d.name === "Lamp").ids.sort(), ["light.demo_buero","switch.demo_steckdose"]);
-  assert.ok(devices.some(d => d.name === "Old bridge" && d.disabled && !d.ids.length));
+  assert.ok(!devices.some(d => d.name === "Old bridge"));
   assert.ok(standalone.includes("light.demo_flur"));
   assert.equal(data.lightSummary.count,4);
   assert.equal(data.controls.length,1);
   assert.equal(controlAction(ha, config.controls, { id:"light.demo_buero", action:"turn_off" }), null);
   assert.doesNotMatch(JSON.stringify(data), /private|Factory name|sensor.note|camera.demo_wohnzimmer/);
+});
+
+test("seven local days span the clock change without dropping busy calendars", async () => {
+  const ha = demoAssistant();
+  ha.call = async (_, {service_data}) => {
+    assert.equal(service_data.start_date_time, "2026-03-26T23:00:00.000Z");
+    assert.equal(service_data.end_date_time, "2026-04-02T22:00:00.000Z");
+    const events = Array.from({length:205}, (_, i) => event("2026-03-29","2026-03-30","Event " + i));
+    events.push(event("2026-04-03","2026-04-04","Outside"));
+    return { response: { [id]: { events } } };
+  };
+  const result = await fetchAgenda(ha,[id],new Date("2026-03-27T18:00:00Z"),zone);
+  assert.equal(result.items.length,205);
+  assert.equal(result.items[204].title,"Event 204");
+});
+
+test("disabled parents and entities are excluded even when stale states remain", async () => {
+  const ha = demoAssistant();
+  const lamp = "light.demo_wohnzimmer";
+  const camera = "camera.demo_aqara_g4";
+  const unassigned = "light.demo_flur";
+  const config = configuration({...demoConfig, favorites:[lamp,camera,unassigned], controls:[lamp,unassigned]});
+  const parent = ha.devices.get(ha.entities.get(lamp).device_id);
+  parent.disabled_by = "user";
+  ha.entities.get(camera).disabled_by = "integration";
+  ha.entities.set(unassigned, {disabled_by:"user"});
+  ha.states.get("light.demo_buero").state = "unavailable";
+  const result = snapshot(ha, config, null, {cameraId:camera}, null, true);
+  assert.doesNotMatch(JSON.stringify(result), /light.demo_wohnzimmer|light.demo_flur|camera.demo_aqara_g4/);
+  assert.equal(result.lightSummary.count, 2);
+  assert.ok(result.roomReadings.some(e => e.id === "light.demo_buero" && !e.available));
+  assert.equal(result.controls.length,0);
+  assert.equal(controlAction(ha,config.controls,{id:lamp,action:"turn_off"}),null);
+  parent.disabled_by = null;
+  assert.equal(snapshot(ha,config,null,null).controls[0].id,lamp);
+  ha.entities.set(id,{disabled_by:"user"});
+  ha.call = () => assert.fail("disabled calendar was queried");
+  assert.equal((await fetchAgenda(ha,[id],now,zone)).status,"disabled");
 });

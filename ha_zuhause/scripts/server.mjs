@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
-import { asEntity, catalog, cameras, configuration, controlAction, energyData, registeredRooms, snapshot } from "./model.mjs";
+import { asEntity, catalog, isDisabled, entityDisabled, energyIds, cameras, configuration, controlAction, energyData, registeredRooms, snapshot } from "./model.mjs";
 import { hubPreview, hubImage } from "./hub.mjs";
 import { fetchAgenda } from "./agenda.mjs";
 import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
@@ -31,7 +31,8 @@ let tvKey = secret();
 let pair;
 let bell;
 let energy = null;
-let energyBusy = false;
+let energyRequest = 0;
+let energySourcesKey = "";
 let shuttingDown = false;
 let loginAttempts = 0;
 let retryAt = 0;
@@ -60,22 +61,25 @@ const home = demo ? demoAssistant() : new HomeAssistant(haOrigin, {
 const media = new HlsMedia(port, home);
 
 async function refreshEnergy() {
-  if (energyBusy || !home.ready) return;
-  energyBusy = true;
+  if (!home.ready) return;
+  const generation = ++energyRequest;
+  energySourcesKey = JSON.stringify(energyIds(config, home.energySources || [], home));
   try {
-    energy = demo ? demoEnergy() : await energyData(home, config, new Date(), home.zone || zone);
+    const result = demo ? demoEnergy() : await energyData(home, config, new Date(), home.zone || zone);
+    if (generation === energyRequest) energy = result;
   } catch {
-    energy = null;
-  } finally {
-    energyBusy = false;
+    if (generation === energyRequest) energy = null;
   }
 }
 const energyTimer = setInterval(refreshEnergy, 300000);
 energyTimer.unref();
 let agenda = null;
 let agendaRequest = 0;
+let calendarSourcesKey = "";
+const calendarKey = () => config.calendars.filter(id => !entityDisabled(home, id)).join(",");
 async function refreshAgenda() {
   const generation = ++agendaRequest;
+  calendarSourcesKey = calendarKey();
   if (!home.ready || !config.calendars.length) {
     agenda = { status: "disabled", items: [] };
     return;
@@ -91,8 +95,20 @@ const agendaTimer = setInterval(refreshAgenda, 60000);
 agendaTimer.unref();
 if (demo) await Promise.all([refreshEnergy(), refreshAgenda()]);
 
+// Immediately invalidate cached values when a selected source is disabled.
+home.onRegistryChange = () => {
+  if (calendarSourcesKey !== calendarKey()) {
+    agenda = null;
+    refreshAgenda();
+  }
+  if (energySourcesKey !== JSON.stringify(energyIds(config, home.energySources, home))) {
+    energy = null;
+    refreshEnergy();
+  }
+};
 home.onStateChange = ({ entity_id, old_state, new_state }) => {
   if (entity_id !== config.doorbellEntity || !config.doorbellCamera || !old_state || !new_state) return;
+  if (entityDisabled(home, entity_id) || entityDisabled(home, config.doorbellCamera)) return;
   const before = old_state.state;
   const after = new_state.state;
   if (before === after || ["unknown", "unavailable"].includes(before) || ["unknown", "unavailable"].includes(after)) return;
@@ -221,7 +237,10 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/admin/")) {
       if (!adminSurface || !same(token, adminKey)) return json(res, 401, { error: "setup_login_required" });
       if (method === "GET" && path === "/admin/config") {
-        return json(res, 200, { config, catalog: catalog(home), deviceCount: home.devices.size, areas: registeredRooms(home),
+        return json(res, 200, { config, catalog: catalog(home), deviceCount: [...home.devices.values()].filter(d => !isDisabled(d)).length,
+          registryCount: home.devices.size,
+          disabledSelections: Object.values(config).flat().filter(id => typeof id === "string" && entityDisabled(home, id)),
+          areas: registeredRooms(home),
           agendaStatus: agenda?.status, appointmentCount: agenda?.items.length, status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
       }
       if (method === "POST" && path === "/admin/config") {
