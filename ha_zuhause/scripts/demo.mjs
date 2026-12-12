@@ -18,23 +18,25 @@ export function demoAssistant() {
       ["laundry","down","washing-machine"], ["storage","down","archive"]
     ].map(([area_id, floor_id, icon]) => [area_id, {floor_id, icon: "mdi:" + icon}])),
     entities: new Map([
-      ["climate.demo_wohnen","living"], ["light.demo_wohnzimmer","living"], ["camera.demo_wohnzimmer","living"],
+      ["climate.demo_wohnen","living"], ["light.demo_wohnzimmer","living"], ["camera.demo_wohnzimmer","entry"],
       ["switch.demo_steckdose","living"], ["light.demo_buero","office"], ["climate.demo_schlafen","bed"],
-      ["binary_sensor.demo_window","kitchen"], ["camera.demo_garten","outside"], ["light.demo_terrasse","outside"],
+      ["binary_sensor.demo_window","living"], ["fan.demo_fan","living"], ["media_player.demo_music","living"], ["camera.demo_garten","outside"], ["light.demo_terrasse","outside"],
       ["camera.demo_aqara_g4","entry"]
     ].map(([id, area_id]) => [id, { area_id }])),
     states: new Map([
       e("weather.demo", "Wetter", "partlycloudy", { temperature: 2 }),
-      e("binary_sensor.demo_window", "Küchenfenster", "off", { device_class: "window" }),
+      e("binary_sensor.demo_window", "Fenster", "off", { device_class: "window" }),
       e("calendar.demo_mia", "Mia", "off"),
       e("calendar.demo_ben", "Ben", "off"),
       e("calendar.demo_all", "Alle", "off"),
-      e("light.demo_wohnzimmer", "Wohnzimmer", "on", { brightness: 186 }),
+      e("light.demo_wohnzimmer", "Stehlampe", "on", { brightness: 179, supported_color_modes:["brightness"] }),
       e("light.demo_flur", "Flur", "off"),
       e("light.demo_buero", "Büro", "on"),
       e("light.demo_terrasse", "Terrasse", "on"),
       e("switch.demo_steckdose", "Steckdose", "off"),
-      e("climate.demo_wohnen", "Wohnzimmer", "heat", { current_temperature: 21.5, temperature: 21.5, hvac_action: "heating", supported_features: 1 }),
+      e("fan.demo_fan", "Ventilator", "off"),
+      e("media_player.demo_music", "Lautsprecher", "paused", { supported_features: 16385 }),
+      e("climate.demo_wohnen", "Temperatur", "heat", { current_temperature: 21.5, temperature: 22, hvac_action: "heating", supported_features: 1 }),
       e("climate.demo_schlafen", "Schlafzimmer", "heat", { current_temperature: 18.5, temperature: 19, hvac_action: "idle", supported_features: 1 }),
       e("sensor.demo_vorlauf", "Heizkreis Vorlauf", "36.2", { device_class: "temperature", unit_of_measurement: "°C" }),
       e("sensor.demo_aussen", "Außentemperatur", "6.4", { device_class: "temperature", unit_of_measurement: "°C" }),
@@ -48,7 +50,11 @@ export function demoAssistant() {
       if (type !== "call_service") return [];
       const entity = this.states.get(args.target.entity_id);
       if (args.service === "set_temperature") entity.attributes.temperature = args.service_data.temperature;
-      if (args.service === "turn_on") entity.state = "on";
+      if (args.service === "turn_on") {
+        entity.state = "on";
+        if (args.service_data.brightness) entity.attributes.brightness = args.service_data.brightness;
+      }
+      if (args.service === "media_play_pause") entity.state = entity.state === "playing" ? "paused" : "playing";
       if (args.service === "turn_off") entity.state = "off";
       return null;
     },
@@ -75,7 +81,7 @@ export function demoEnergy() {
 }
 
 export const demoConfig = {
-  controls: ["light.demo_wohnzimmer", "light.demo_terrasse", "light.demo_buero", "climate.demo_wohnen", "switch.demo_steckdose"],
+  controls: ["light.demo_wohnzimmer", "light.demo_terrasse", "light.demo_buero", "climate.demo_wohnen", "switch.demo_steckdose", "fan.demo_fan", "media_player.demo_music"],
   heating: ["climate.demo_wohnen", "climate.demo_schlafen", "sensor.demo_vorlauf"],
   calendars: ["calendar.demo_mia", "calendar.demo_all", "calendar.demo_ben"],
   doorbellCamera: "camera.demo_aqara_g4"

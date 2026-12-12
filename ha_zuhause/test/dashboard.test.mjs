@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parse } from "acorn";
-import { cameras, catalog, configuration, controlAction, energyData, energyIds, snapshot } from "../scripts/model.mjs";
+import { asEntity, cameras, catalog, configuration, controlAction, energyData, energyIds, snapshot } from "../scripts/model.mjs";
 import { demoAssistant } from "../scripts/demo.mjs";
 
 test("the TV bundle parses as ECMAScript 5", async () => {
@@ -58,4 +58,30 @@ test("the dashboard exposes normalized readings and no HA camera secrets", () =>
   assert.equal(data.controlEnabled, false);
   assert.ok(data.heating.some(e => e.id === "sensor.demo_vorlauf"));
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret/);
+});
+
+test("brightness changes require an available, enabled, authorized dimmable light", () => {
+  const ha = demoAssistant();
+  const id = "light.demo_wohnzimmer";
+  const request = {id, action:"brightness",value:70};
+  const lamp = ha.states.get(id);
+  assert.equal(asEntity(lamp,ha).brightness,70);
+  assert.deepEqual(controlAction(ha,[id],request),{
+    domain:"light",service:"turn_on",target:{entity_id:id},service_data:{brightness:179}
+  });
+  for (const value of [0, -1, 101, 42.2, "50", null, undefined]) {
+    assert.equal(controlAction(ha,[id],{...request,value}),null);
+  }
+  assert.equal(controlAction(ha,[],request),null);
+  assert.equal(controlAction(ha,["switch.demo_steckdose"],{...request,id:"switch.demo_steckdose"}),null);
+  lamp.state="unavailable";
+  assert.equal(controlAction(ha,[id],request),null);
+  lamp.state="off";
+  assert.equal(asEntity(lamp,ha).brightness,0);
+  assert.equal(controlAction(ha,[id],request).service_data.brightness,179);
+  lamp.attributes.supported_color_modes=["onoff"];
+  assert.equal(controlAction(ha,[id],request),null);
+  lamp.attributes.supported_color_modes=["rgb"];
+  ha.entities.get(id).disabled_by="user";
+  assert.equal(controlAction(ha,[id],request),null);
 });

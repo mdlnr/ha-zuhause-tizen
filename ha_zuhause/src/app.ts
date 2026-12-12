@@ -1,6 +1,7 @@
 interface Entity {
   id: string; areaId: string; domain: string; name: string; area: string; state: string; available: boolean;
   numeric: number | null; unit: string; kind: string; current: number | null; setpoint: number | null;
+  dimmable?: boolean; brightness?: number | null; min?: number; max?: number; step?: number;
   hvac: string; features: number; battery: boolean;
 }
 
@@ -42,7 +43,7 @@ interface Window {
     { id: "favorites", label: "Favoriten", icon: "heart" },
     { id: "cameras", label: "Kameras", icon: "video" },
     { id: "energy", label: "Energie", icon: "bolt" },
-    { id: "heating", label: "Heizung", icon: "temperature" },
+    { id: "heating", label: "Temperatur", icon: "temperature" },
     { id: "devices", label: "Geräte", icon: "bulb" },
     { id: "settings", label: "Einrichtung", icon: "settings" }
   ];
@@ -108,10 +109,13 @@ interface Window {
     };
     return labels[value] || "Verbindung nicht verfügbar";
   }
+  function deviceName(name: string): string {
+    return name.replace(/\bHeizung\b/gi, "Temperatur");
+  }
   function displayName(e: Entity): string {
     if (e.domain === "weather" && /^home$/i.test(e.name)) return "Wetter";
     if (e.area && /^(temperature|temperatur|room temperature|raumtemperatur)$/i.test(e.name)) return e.area;
-    return e.name;
+    return deviceName(e.name);
   }
   function stateName(e: Entity): string {
     if (!e.available) return "Nicht verfügbar";
@@ -172,6 +176,7 @@ interface Window {
   byId("brand").onclick = () => navigation(page === "home" ? "rooms" : "home");
   function navigation(to: Page, target = ""): void {
     if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
+    adjustment = null;
     if (page !== to) pageIndex = 0;
     if (to === "rooms" && page !== "rooms") roomScroll = 0;
     if (to === "agenda" && !target) { selectedDay = ""; agendaScroll = 0; }
@@ -205,7 +210,7 @@ interface Window {
         root.appendChild(add(node, icon(info.icon), el("span", "", info.label)));
       });
     }
-    pages.forEach(info => byId("nav-" + info.id).className = "nav" + (page === info.id ? " current" : ""));
+    pages.forEach(info => byId("nav-" + info.id).className = "nav" + (page === info.id || (page === "room" && info.id === "rooms") ? " current" : ""));
   }
   function live(): boolean { return status === "connected" || status === "demo"; }
   function showWeather(): void {
@@ -373,20 +378,24 @@ interface Window {
       const items = roomEntities().filter(e => roomFor(e) === roomId);
       const area = (state.areas || []).filter(r => r.areaId === roomId)[0];
       title.textContent = area ? area.area : items.length && items[0].area || "Ohne Bereich";
-      if (items.length) entityPage(items, "Im Raum", true);
+      const order = ["light","switch","climate","fan","media_player","binary_sensor","camera","sensor","weather"];
+      const rank = (e: Entity) => order.indexOf(e.domain) < 0 ? order.length : order.indexOf(e.domain);
+      if (items.length) entityGrid(items.sort((a,b) => rank(a) - rank(b) || a.name.localeCompare(b.name,"de")), true);
       else empty(content, "Keine passenden Geräte", "Dieser Bereich ist in Home Assistant angelegt. Es gibt hier noch keine unterstützten Messwerte oder freigegebenen Geräte.");
     } else if (page === "agenda") agendaPage(state);
     else if (page === "windows") {
       title.textContent = "Fenster";
       entityPage(state.windows || [], "Fensterkontakte", false);
     } else if (page === "favorites") entityPage(state.favorites, "Deine Auswahl", true);
-    else if (page === "heating") entityPage(state.heating, "Temperaturen und Heizkreise", true);
+    else if (page === "heating") entityPage(state.heating, "Temperatur", true);
     else devicesPage(state);
     if (!viewer.hidden) return;
+    if (adjustment && !content.querySelector(".adjusting")) adjustment = null;
     const target = focusId && document.getElementById(focusId);
     if (target && target.getClientRects().length && !(target as HTMLButtonElement).disabled) target.focus();
     else (page === "agenda" && byId("day-" + selectedDay) ||
       document.querySelector("#content button:not([disabled])") as HTMLElement ||
+      (page === "room" && byId("nav-rooms")) ||
       (!home && token && byId("nav-" + page)) || byId("brand")).focus();
   }
   function empty(root: HTMLElement, title: string, message: string): void {
@@ -596,7 +605,7 @@ interface Window {
     const temperatures = s.heating.filter(e => (!s.homeArea || s.homeArea === e.areaId) && e.available &&
       (e.domain === "climate" && e.current !== null || e.kind === "temperature" && e.numeric !== null));
     const roomTemp = temperatures.filter(e => !!e.area)[0] || temperatures[0];
-    shortcut("temp", "temperature", roomTemp ? roomTemp.area || roomTemp.name : "Heizung",
+    shortcut("temp", "temperature", roomTemp ? roomTemp.area || roomTemp.name : "Temperatur",
       roomTemp ? stateName(roomTemp) : "Räume öffnen", () => {
         if (roomTemp && roomFor(roomTemp)) { roomReturn = ""; roomId = roomFor(roomTemp); navigation("room"); }
         else navigation("heating");
@@ -644,35 +653,157 @@ interface Window {
     content.appendChild(grid);
     pager(cameras.length, 6);
   }
+  type CardAction = "toggle" | "brightness" | "temperature" | "play_pause" | "camera" | "";
+  let adjustment: { id: string; action: "temperature" | "brightness"; value: number; initial: number; min: number; max: number; step: number } | null = null;
+
+  function cardAction(e: Entity, interactive: boolean): CardAction {
+    if (!state || !live() || !e.available) return "";
+    if (e.domain === "camera" && state.cameras.some(c => c.id === e.id)) return "camera";
+    if (!interactive || !state.controlEnabled || !state.controls.some(c => c.id === e.id)) return "";
+    if (e.domain === "climate" && e.setpoint !== null && (e.features & 1)) return "temperature";
+    if (e.domain === "media_player" && (e.features & 1) && (e.features & 16384)) return "play_pause";
+    if (["light","switch","fan"].indexOf(e.domain) >= 0 && (e.state === "on" || e.state === "off")) {
+      return e.dimmable && e.brightness != null ? "brightness" : "toggle";
+    }
+    return "";
+  }
+  function cardSymbol(e: Entity): string {
+    if (e.domain === "climate" || e.kind === "temperature") return "temperature-warm";
+    if (e.domain === "light") return e.state === "on" ? "bulb-on" : "bulb";
+    if (e.domain === "switch") return e.kind === "outlet" || /steckdose|socket|plug/i.test(e.name) ? "outlet" : "switch-2";
+    if (e.domain === "media_player") return e.kind === "tv" ? "device-tv" : "volume";
+    const symbols: Record<string,string> = { window:"window", door:"door", opening:"door", humidity:"droplet",
+      moisture:"droplet", illuminance:"sun", power:"bolt", energy:"bolt", fan:"propeller", camera:"video",
+      weather:"cloud", motion:"eye", occupancy:"eye" };
+    return symbols[e.kind] || symbols[e.domain] || "devices";
+  }
+  function activateCard(e: Entity, action: CardAction): void {
+    if (runningControl || !action) return;
+    if (adjustment) { adjustment = null; render("card-" + e.id); return; }
+    if (action === "camera") return showCamera(e);
+    if (action === "toggle") return control(e, e.state === "on" ? "turn_off" : "turn_on");
+    if (action === "play_pause") return control(e, action);
+    const temp = action === "temperature";
+    const value = temp ? e.setpoint! : e.brightness == null ? 100 : e.brightness;
+    adjustment = { id:e.id, action, value, initial:value, min:temp ? e.min != null ? e.min : 5 : 0,
+      max:temp ? e.max != null ? e.max : 30 : 100, step:temp ? e.step || 0.5 : 5 };
+    render("card-" + e.id);
+  }
+  function adjustCard(key: number): void {
+    const edit = adjustment;
+    if (!edit || !state) return;
+    const entity = state.controls.filter(e => e.id === edit.id)[0];
+    const valid = entity && cardAction(entity, true) === edit.action;
+    if (!valid || key === 27 || key === 10009 || key === 13) {
+      adjustment = null;
+      render("card-" + edit.id);
+      if (valid && key === 13 && edit.value !== edit.initial) {
+        if (edit.action === "brightness" && !edit.value) control(entity, "turn_off");
+        else control(entity, edit.action, edit.value);
+      }
+      return;
+    }
+    const plus = key === 39 || key === 38;
+    const value = edit.action === "brightness" && (key === 38 || key === 40)
+      ? plus ? 100 : 0 : edit.value + (plus ? 1 : -1) * edit.step;
+    edit.value = Math.max(edit.min, Math.min(edit.max, Math.round(value * 100) / 100));
+    render("card-" + edit.id);
+  }
+  function cardLevel(value: number, toggle = false): HTMLElement {
+    const meter = document.createElement("input");
+    meter.type = "range";
+    meter.className = toggle ? "card-level rocker" : "card-level";
+    meter.tabIndex = -1;
+    meter.disabled = true;
+    meter.setAttribute("aria-hidden", "true");
+    meter.value = String(value);
+    return meter;
+  }
   function entityTile(e: Entity, interactive: boolean): HTMLElement {
-    if (e.domain === "camera" && state && state.cameras.some(c => c.id === e.id)) {
-      return add(button("room-camera-" + e.id, "tile", "", () => {
-        if (live() && e.available) showCamera(e); else feed("Kamera nicht erreichbar");
-      }), el("h3", "", e.name), el("div", "reading", e.available ? "Kamera öffnen" : "Nicht verfügbar"));
+    const action = cardAction(e, interactive);
+    const edit = adjustment && adjustment.id === e.id && adjustment.action === action ? adjustment : null;
+    const temp = e.domain === "climate" || e.kind === "temperature";
+    const on = e.state === "on";
+    const contact = e.domain === "binary_sensor" && ["door","window","opening"].indexOf(e.kind) >= 0;
+    const label = deviceName(page === "room" && temp && (e.name === e.area || /^(temperature|raumtemperatur)$/i.test(e.name))
+      ? "Temperatur" : page === "room" ? e.name : displayName(e));
+    const cls = "entity-card" + (temp ? " thermal" : "") + (edit ? " adjusting" : "") +
+      (!e.available || !live() ? " unavailable" : "") + (on ? " active" : "");
+    const tile = action ? button("card-" + e.id, cls, "", () => {
+      if (edit) adjustCard(13); else activateCard(e, action);
+    }) : el("article", cls);
+    const body = el("span", "entity-body");
+    const copy = el("span", "entity-copy");
+    const end = el("span", "entity-end");
+    let statusText = stateName(e);
+    if (!live() || !e.available) {
+      statusText = live() ? "Nicht verfügbar" : "Offline";
+      end.appendChild(icon("wifi-off"));
+    } else if (temp) {
+      const reading = e.domain === "climate" ? e.current : e.numeric;
+      const unit = e.unit || "°C";
+      const set = edit ? edit.value : e.setpoint;
+      if (reading !== null) end.textContent = format(reading) + " " + unit;
+      statusText = set !== null ? (reading !== null ? format(reading) + " " + unit + " / " : "") +
+        "Soll " + format(set,2) + " " + unit : reading !== null ? (page === "room" ? "Raumtemperatur" : e.area || "Temperatur") : statusText;
+      if (edit) end.textContent = format(edit.value,2) + " " + unit;
+    } else if (contact) {
+      statusText = on ? "Offen" : "Geschlossen";
+      end.appendChild(icon(on ? "alert-triangle" : "shield-check"));
+    } else if (e.domain === "camera") {
+      statusText = action ? "Kamera öffnen" : statusText;
+      if (action) end.appendChild(icon("chevron-right"));
+    } else if (e.domain === "weather" && e.current !== null) {
+      end.textContent = format(e.current) + " " + (e.unit || "°C");
+    } else if (e.domain === "light" && e.dimmable) {
+      const percent = edit ? edit.value : e.brightness;
+      if (percent != null) {
+        statusText = percent ? "An, " + percent + " %" : "Aus";
+        if (action) end.appendChild(cardLevel(percent));
+      }
+      if (!action) end.appendChild(icon("lock"));
+      else if (percent == null) end.appendChild(cardLevel(on ? 100 : 0, true));
+    } else if (e.domain === "fan") {
+      end.appendChild(icon(action ? "fan-rotor" : "lock"));
+      end.className += " rotor";
+    } else if (action === "toggle") {
+      end.appendChild(cardLevel(on ? 100 : 0, true));
+    } else if (action === "play_pause") {
+      end.className += " playback";
+      end.appendChild(icon(e.state === "playing" ? "player-pause-filled" : "player-play-filled"));
+    } else if (e.domain === "light" || e.domain === "switch" || e.domain === "media_player") {
+      end.appendChild(icon("lock"));
     }
-    const tile = el("article", "tile");
-    const temperature = e.current !== null ? e.current : e.setpoint;
-    const second = e.domain === "weather" && temperature !== null ? format(temperature) + " °C" :
-      e.domain === "climate" && e.setpoint !== null ? "Soll " + format(e.setpoint) + " °C" +
-      (e.hvac === "heating" ? " · Heizt" : "") : e.area || (e.domain === "sensor" ? "Messwert" : "");
-    const label = displayName(e);
-    add(tile, el("h3", "", label), el("div", "reading " + (e.state === "on" ? "good" : ""), stateName(e)),
-      el("small", "", second));
-    if (!interactive || !state || !state.controlEnabled || !e.available ||
-      !state.controls.some(item => item.id === e.id) || status !== "connected" && status !== "demo") return tile;
-    const holder = el("div", "controls");
-    if (["light", "switch", "fan"].indexOf(e.domain) >= 0 && (e.state === "on" || e.state === "off")) {
-      const on = e.state === "on";
-      holder.appendChild(button("toggle-" + e.id, "", on ? "Ausschalten" : "Einschalten", () => control(e, on ? "turn_off" : "turn_on")));
-    } else if (e.domain === "climate" && e.setpoint !== null && (e.features & 1)) {
-      const setpoint = e.setpoint;
-      add(holder, button("down-" + e.id, "", "− 0,5 °C", () => control(e, "temperature", setpoint - 0.5)),
-        button("up-" + e.id, "", "+ 0,5 °C", () => control(e, "temperature", setpoint + 0.5)));
-    } else if (e.domain === "media_player" && (e.features & 1) && (e.features & 16384)) {
-      holder.appendChild(button("media-" + e.id, "", "Play / Pause", () => control(e, "play_pause")));
+    if (edit) {
+      statusText = edit.action === "brightness" ? (edit.value ? edit.value + " %" : "Aus") : "Solltemperatur";
+      copy.appendChild(el("strong", "", statusText));
+      copy.appendChild(el("small", "", edit.action === "brightness" ? "← → Dimmen · ↑ An · ↓ Aus · OK" : "← → Ändern · OK Speichern"));
+    } else {
+      add(copy, el("strong", "", label), el("small", "", statusText));
     }
-    tile.appendChild(holder);
-    return tile;
+    add(body, icon(cardSymbol(e)), copy);
+    if (end.childNodes.length) body.appendChild(end);
+    if (action) tile.setAttribute("aria-label", label + ", " + statusText +
+      (action === "brightness" ? ", Helligkeit ändern" : action === "temperature" ? ", Solltemperatur ändern" : ""));
+    return add(tile, body);
+  }
+  function fitEntityText(): void {
+    const rows = content.querySelectorAll(".entity-copy");
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i] as HTMLElement;
+      const title = row.firstElementChild as HTMLElement;
+      const sub = row.lastElementChild as HTMLElement;
+      const card = row.parentElement!;
+      title.style.fontSize = sub.style.fontSize = "";
+      let size = parseFloat(window.getComputedStyle(title).fontSize);
+      let secondary = parseFloat(window.getComputedStyle(sub).fontSize);
+      while ((row.offsetHeight > card.clientHeight - 14 || row.scrollWidth > row.clientWidth) && size > 22) {
+        size -= 2;
+        secondary = Math.max(21, secondary - 1);
+        title.style.fontSize = size + "px";
+        sub.style.fontSize = secondary + "px";
+      }
+    }
   }
   function devicesPage(s: Snapshot): void {
     const directory = s.inventory;
@@ -689,7 +820,7 @@ interface Window {
     const selectedDevice = devices.filter(d => d.key === deviceKey)[0];
     if (selectedDevice) {
       const entries = members(selectedDevice.ids);
-      byId("page-title").textContent = selectedDevice.name;
+      byId("page-title").textContent = deviceName(selectedDevice.name);
       const label = selectedDevice.area || "Ohne Bereich";
       if (!entries.length) empty(content, "Keine unterstützten Werte", label);
       else entityPage(entries, label, true);
@@ -732,7 +863,7 @@ interface Window {
         const info = !d.ids.length ? "Keine TV-Werte" :
           writable ? "Freigegeben" : d.ids.length === 1 ? stateName(byEntity[d.ids[0]]) : d.ids.length + " Werte";
         grid.appendChild(add(tile, el("small", "", d.area || "Ohne Bereich"),
-          el("h3", "", d.name), el("div", writable ? "good" : "", info)));
+          el("h3", "", deviceName(d.name)), el("div", writable ? "good" : "", info)));
       });
       content.appendChild(grid);
       pager(list.length, 12);
@@ -743,14 +874,22 @@ interface Window {
     }
   }
   function entityPage(items: Entity[], label: string, interactive: boolean): void {
-    heading(label, items.length + (items.length === 1 ? " Eintrag" : " Einträge"));
+    if (page === "devices") heading(label, items.length + (items.length === 1 ? " Eintrag" : " Einträge"));
     if (!items.length) return empty(content, "Noch keine passenden Entitäten", "Passende Entitäten erscheinen automatisch. Eigene Auswahl und Steuerung sind in der Einrichtung möglich.");
     entityGrid(items, interactive);
   }
   function entityGrid(items: Entity[], interactive: boolean): void {
-    const grid = el("div", "tile-grid");
-    subset(items, 6).forEach(e => grid.appendChild(entityTile(e, interactive)));
+    const compact = page === "devices" || items.length > 6;
+    const grid = el("div", "entity-grid" + (compact ? " compact" : "") + (page === "devices" && items.length > 6 ? " dense" : ""));
+    const visible = subset(items, 6);
+    const split = Math.ceil(visible.length / 2);
+    for (let i = 0; i < visible.length; i += split) {
+      const column = el("div", "entity-column");
+      visible.slice(i,i + split).forEach(e => column.appendChild(entityTile(e, interactive)));
+      grid.appendChild(column);
+    }
     content.appendChild(grid);
+    fitEntityText();
     pager(items.length, 6);
   }
   function chart(group: EnergyGroup | null, title: string, cls: string): HTMLElement {
@@ -781,9 +920,9 @@ interface Window {
   function control(e: Entity, action: string, value?: number): void {
     if (runningControl) return;
     runningControl = e.id;
-    feed(e.name + " · sende …");
-    req("POST", "/api/action", { id: e.id, action, value }).then(() => feed(e.name + " · bestätigt"),
-      () => feed(e.name + " · Steuerung nicht verfügbar")).then(() => { runningControl = ""; poll(); });
+    feed(deviceName(e.name) + " · sende …");
+    req("POST", "/api/action", { id: e.id, action, value }).then(() => feed(deviceName(e.name) + " · bestätigt"),
+      () => feed(deviceName(e.name) + " · Steuerung nicht verfügbar")).then(() => { runningControl = ""; poll(); });
   }
 
   function adjustVideo(): void {
@@ -820,6 +959,7 @@ interface Window {
     if (back) render(restore);
   }
   function showCamera(e: Entity | null, seconds = 0): void {
+    adjustment = null;
     const source = e ? e.id : "pattern";
     if (viewer.hidden) restore = document.activeElement ? document.activeElement.id : "";
     else closeViewer(false);
@@ -1045,6 +1185,11 @@ interface Window {
   }
   document.addEventListener("keydown", event => {
     const code = event.keyCode;
+    if (viewer.hidden && adjustment && (code === 13 || code === 27 || code === 10009 || code >= 37 && code <= 40)) {
+      event.preventDefault();
+      if (code !== 13 || !event.repeat) adjustCard(code);
+      return;
+    }
     if (code >= 37 && code <= 40) { event.preventDefault(); move(code); }
     else if (code === 13 && document.activeElement?.tagName === "BUTTON") {
       event.preventDefault();
@@ -1069,6 +1214,7 @@ interface Window {
     }
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden && adjustment) adjustCard(27);
     if (document.hidden && !viewer.hidden) closeViewer();
     if (!document.hidden) { window.clearTimeout(pollTimer); poll(); }
   });
@@ -1094,7 +1240,7 @@ interface Window {
   window.addEventListener("resize", resize);
   if (/^https?:/.test(window.location.protocol)) document.documentElement.className = "preview";
   resize();
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { fitAgenda(); fitRoomNames(); });
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { fitAgenda(); fitRoomNames(); fitEntityText(); });
   clock();
   window.setInterval(clock, 10000);
   render();

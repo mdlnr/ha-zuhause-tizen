@@ -2,6 +2,16 @@
 
 A remote-friendly Home Assistant dashboard for the Samsung Q6FN on Tizen 4.0 and Chromium 56. The TV displays favorites, automatically discovered cameras, heating and room readings, seven-day electricity and gas charts, and explicitly enabled device controls.
 
+[Add the HA Zuhause repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fmdlnr%2Fha-zuhause-tizen)
+
+## Device cards
+
+![Six living room cards with the dimmable light selected in the demo](docs/device-cards.png)
+
+Room details, favorites, **Temperatur** and device details use two columns with up to six cards. Choose an approved switch, fan or simple light with **OK** to toggle it. A media player can play or pause when supported. A window contact only shows its state. The **Temperatur** view includes current readings and thermostat targets.
+
+For a dimmable light or thermostat, press **OK** to start adjusting, use **Left/Right** to preview a value and press **OK** again to apply. **Back** cancels. In the dimmer, **Up** selects full brightness and **Down** selects off. Light brightness is available only for dimmable lights already selected in **Steuerung erlauben**. No additional entities are enabled automatically.
+
 ## Family dashboard
 
 Select the house or the **Räume** shortcut to open all registered Home Assistant areas grouped by floor, highest level first. Use Up and Down to scroll between rows. Back from room details restores the selected tile. Empty areas stay visible. Areas without a known floor appear under **Ohne Etage**. When no floor assignments are available the app shows **Alle Räume**. The relay resolves configured Material Design Icons locally using @mdi/js (Pictogrammers). The entity area takes priority over its device area. Unassigned dashboard entries appear under **Ohne Bereich**. The room view also includes common household readings and device states that were omitted from the favorites or heating selection. Changes to devices still require explicit individual permission. Registry changes refresh the list on receipt of Home Assistant registry events or on reconnect.
@@ -18,7 +28,7 @@ The home screen shows the next three entries with date labels for future days. F
 
 Pin **HA Zuhause** to the TV Home bar and highlight the icon. On supported models the launcher can request illustrated shortcuts to **Termine**, **Räume**, **Kameras** and **Energie**. Each opens the matching dashboard view. Opening the camera list does not start a stream.
 
-The [Samsung Smart Hub Preview](https://developer.samsung.com/smarttv/develop/guides/smart-hub-preview/implementing-public-preview.html) manifest points to the configured relay. Its preview JSON and four 444 × 250 JPEGs are available before pairing only to the configured TV IP and localhost. They contain static art and generic labels. They never include actual snapshots, calendar entries, credentials or room names. Keep the relay reachable while using the launcher. Signed local installs depend on the TV launcher and its cache. A successful widget installation does not confirm that Smart Hub displayed the tiles.
+The [Samsung Smart Hub Preview](https://developer.samsung.com/smarttv/develop/guides/smart-hub-preview/implementing-public-preview.html) manifest points to the configured relay. Its preview JSON and four 444 × 250 JPEGs are available before pairing only to the configured TV IP and localhost. They contain static art and generic labels. They never include actual snapshots, calendar entries, credentials or room names. Keep the relay reachable while using the launcher. The packaged widget uses a versioned preview manifest URL. The relay also accepts the original URL. Update the relay before updating the widget. Signed local installs depend on the TV launcher and its cache. A successful widget installation does not confirm that Smart Hub displayed the tiles.
 
 ## Try the TV interface without connecting to Home Assistant
 
@@ -36,15 +46,15 @@ The setup page saves choices in the relay's private configuration, so changing t
 
 The Home Assistant App contains the relay and FFmpeg. It uses Supervisor's internal API and runtime credential. The TV never receives that credential.
 
-1. For a private repository, download the **ha-zuhause-local-app-source.tar.gz** artifact from the [Build HA Zuhause workflow](https://github.com/mdlnr/ha-zuhause-tizen/actions). Extract the `ha_zuhause` directory into the local Apps directory on the HA host, `/local_apps/ha_zuhause` (older installations may use `/addons/ha_zuhause`). You can also copy the directory from a private clone.
-2. Reload the Home Assistant App Store, install **HA Zuhause** from Local apps, and set its options:
+1. In Home Assistant OS open **Settings → Apps → Install app → ⋮ → Repositories**. Add `https://github.com/mdlnr/ha-zuhause-tizen` and check for updates. The link above opens this dialog with the repository URL filled in.
+2. Select **HA Zuhause** under **HA Zuhause Apps** and choose **Install**. Configure these options.
    - `relay_host` is the HA host's LAN IP or a DNS name the TV and setup device can resolve.
    - `tv_ip` is the IPv4 address of the TV.
    - `setup_ip` is the IPv4 address of the computer or phone that can manage the relay. Leaving it blank disables LAN setup access.
    - `external_port` is `8766` by default. Change it only if you also change the mapped port under Network.
 3. Start the App and read the generated setup code in its log. Open `http://<relay_host>:<external_port>/setup` from the configured setup device, enter the setup code, and approve the pairing code displayed by the TV. Any previous HA OAuth authorization from the Mac run is unnecessary in Supervisor mode.
 
-The local Apps install builds from the included Dockerfile. The separate image artifacts from Actions are available for inspection or `docker load`. This workflow does not publish to a container registry. Supervisor's Core API proxy provides admin-level access, so run the App on a trusted HA host. The dashboard routes only permit the client IPs configured above and only implement specific device actions. Keep the port on a trusted LAN. The setup address is required whenever the TV needs to pair, including after an App restart.
+For a manual install, extract the `ha_zuhause` directory from the workflow's local app source archive into `/local_apps/ha_zuhause`. Both installs build from the included Dockerfile. Configure the signed TV widget for the same host and port as the relay. The separate image artifacts from Actions are available for inspection or `docker load`. This workflow does not publish to a container registry. Supervisor's Core API proxy provides admin-level access, so run the App on a trusted HA host. The dashboard routes only permit the client IPs configured above and only implement specific device actions. Keep the port on a trusted LAN. The setup address is required whenever the TV needs to pair, including after an App restart.
 
 ## Build and sign the Tizen app
 

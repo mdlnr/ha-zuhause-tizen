@@ -12,7 +12,7 @@ const labels = {
 const setupSections = [
   ["calendars", "Familienkalender", "Nur ausgewählte Kalender zeigen Termine am TV. Bis zu 12 auswählen. Titel und Kalendername sind für alle im Raum sichtbar.", e => e.domain === "calendar"],
   ["favorites", "Favoriten", "Leer lassen für eine automatische Auswahl.", e => e.domain !== "calendar"],
-  ["heating", "Heizungswerte", "Leer lassen für automatisch erkannte Temperaturen und Heizkreise.", e => ["climate","sensor","binary_sensor"].includes(e.domain)],
+  ["heating", "Temperatur", "Leer lassen für automatisch erkannte Messwerte und Thermostate.", e => ["climate","sensor","binary_sensor"].includes(e.domain)],
   ["cameras", "Kameras", "Leer lassen für automatische Erkennung von Streaming-Kameras.", e => e.domain === "camera"],
   ["controls", "Steuerung erlauben", "Nur die hier ausgewählten Geräte erhalten Tasten für Änderungen am TV.", e => e.controllable]
 ];

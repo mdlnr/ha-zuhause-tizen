@@ -17,11 +17,14 @@ for (const name of ["house.png", "app.js", "index.html", "style.css", "icon.png"
   await copyFile(join(project, "web", name), join(output, name));
 }
 const manifest = await readFile(join(project, "web", "config.xml"), "utf8");
+const version = manifest.match(/<widget[^>]*\sversion="(\d+\.\d+\.\d+)"/)?.[1];
+if (!version) throw new Error("Missing widget version.");
+const preview = origin.origin + "/hub/preview-" + version + ".json";
 const configured = manifest
-  .replace("endpoint_URL=http://homeassistant.local:8766/", "endpoint_URL=" + origin.origin + "/")
+  .replace("endpoint_URL=http://homeassistant.local:8766/hub/preview.json", "endpoint_URL=" + preview)
   .replace(/<access origin="[^"]+" subdomains="false"\/>/,
   '<access origin="' + origin.origin + '" subdomains="false"/>');
-if (!configured.includes("endpoint_URL=" + origin.origin + "/hub/preview.json") ||
+if (!configured.includes("endpoint_URL=" + preview) ||
     !configured.includes('<access origin="' + origin.origin + '" subdomains="false"/>')) {
   throw new Error("Cannot configure the Tizen widget access entry.");
 }

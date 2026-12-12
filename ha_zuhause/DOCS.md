@@ -13,6 +13,12 @@ Views and selections are persisted in the App's data directory. The TV must pair
 
 The App uses the Supervisor Core API credential at runtime. Keep its HTTP port on your trusted LAN. For unsigned Tizen builds and Samsung signing instructions, see the [repository README](https://github.com/mdlnr/ha-zuhause-tizen).
 
+## Device cards
+
+Room details, favorites, **Temperatur** and device details use two columns with up to six cards. Choose an approved switch, fan or simple light with **OK** to toggle it. A media player can play or pause when supported. A window contact only shows its state. The **Temperatur** view includes current readings and thermostat targets.
+
+For a dimmable light or thermostat, press **OK** to start adjusting, use **Left/Right** to preview a value and press **OK** again to apply. **Back** cancels. In the dimmer, **Up** selects full brightness and **Down** selects off. Light brightness is available only for dimmable lights already selected in **Steuerung erlauben**. No additional entities are enabled automatically.
+
 ## Family dashboard
 
 Select the house or the **Räume** shortcut to open all registered Home Assistant areas grouped by floor, highest level first. Use Up and Down to scroll between rows. Back from room details restores the selected tile. Empty areas stay visible. Areas without a known floor appear under **Ohne Etage**. When no floor assignments are available the app shows **Alle Räume**. The relay resolves configured Material Design Icons locally using @mdi/js (Pictogrammers). The entity area takes priority over its device area. Unassigned dashboard entries appear under **Ohne Bereich**. The room view also includes common household readings and device states that were omitted from the favorites or heating selection. Changes to devices still require explicit individual permission. Registry changes refresh the list on receipt of Home Assistant registry events or on reconnect.

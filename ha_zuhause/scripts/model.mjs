@@ -60,6 +60,9 @@ export function asEntity(state, ha) {
     domain === "climate" && Number.isFinite(a.current_temperature) ? a.current_temperature : null;
   const setpoint = domain === "climate" && Number.isFinite(a.temperature) ? a.temperature : null;
   const binary = ["binary_sensor", "event"].includes(domain);
+  const dimmable = domain === "light" && (Array.isArray(a.supported_color_modes)
+    ? a.supported_color_modes.some(mode => ["brightness","color_temp","hs","rgb","rgbw","rgbww","xy","white"].includes(mode))
+    : Number.isFinite(a.brightness));
   const available = !["unavailable", "unknown"].includes(state.state);
   return {
     id, domain, name: cleanText(registry?.name || a.friendly_name || id.split(".")[1].replace(/_/g, " ")),
@@ -71,6 +74,10 @@ export function asEntity(state, ha) {
     kind: cleanText(a.device_class, 24),
     platform: cleanText(registry?.platform, 24),
     current, setpoint,
+    ...(dimmable && { dimmable, brightness: state.state === "off" ? 0 :
+      Number.isFinite(a.brightness) ? Math.max(1, Math.min(100, Math.round(a.brightness * 100 / 255))) : null }),
+    ...(domain === "climate" && { min: a.min_temp ?? 5, max: a.max_temp ?? 30,
+      step: a.target_temp_step > 0 && Number.isFinite(a.target_temp_step) ? a.target_temp_step : 0.5 }),
     hvac: cleanText(a.hvac_action, 20),
     features: Number(a.supported_features) || 0,
     battery: /aqara.*g4|türklingel|doorbell/i.test(id + " " + (a.friendly_name || "")),
@@ -198,6 +205,10 @@ export function controlAction(ha, allowedIds, { id, action, value } = {}) {
   if (["light", "switch", "fan"].includes(e.domain) && ["turn_on", "turn_off"].includes(action)) {
     if (!["on", "off"].includes(e.state)) return null;
     return { ...params, service: action };
+  }
+  if (action === "brightness" && e.dimmable && ["on","off"].includes(e.state) &&
+      Number.isInteger(value) && value >= 1 && value <= 100) {
+    return { ...params, service: "turn_on", service_data: { brightness: Math.round(value * 255 / 100) } };
   }
   if (e.domain === "media_player" && action === "play_pause" && (e.features & 1) && (e.features & 16384)) {
     return { ...params, service: "media_play_pause" };

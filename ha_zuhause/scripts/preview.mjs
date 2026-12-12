@@ -32,7 +32,7 @@ http.createServer(async (req, res) => {
       return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(data);
     }
     const name = path === "/" ? "index.html" : path.slice(1);
-    if (!/^(index\.html|style\.css|app\.js|relay-config\.js|house\.png|assets\/[a-z0-9-]+\.(svg|woff2))$/.test(name))
+    if (!/^(index\.html|style\.css|app\.js|relay-config\.js|icon\.png|house\.png|assets\/[a-z0-9-]+\.(svg|woff2))$/.test(name))
       return res.writeHead(404).end();
     let data = await readFile(new URL("../web/" + name, import.meta.url));
     if (name === "index.html") data = data.toString().replace(/<script src="\$WEBAPIS[^<]+<\/script>/, "").replace("HA Zuhause", "HA Zuhause · Demo");

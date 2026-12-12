@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Show type-specific cards with large readings, switches, media controls, window status and dimming for authorized lights.
+- Use Temperatur in the TV navigation and setup. Preview brightness and temperature adjustments before confirming with OK.
+- Add a versioned Smart Hub preview URL and support direct Home Assistant repository installation.
+
 ## 1.6.1
 
 - Use the full card width for room names on Tizen 4 and wrap long labels.

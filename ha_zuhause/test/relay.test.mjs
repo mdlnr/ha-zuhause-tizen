@@ -41,6 +41,8 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     assert.ok(Number(probe.headers.get("content-length")) > 100);
     assert.equal(await probe.text(),"");
     const hub = await req("/hub/preview.json");
+    assert.deepEqual(await req("/hub/preview-1.7.0.json"),hub);
+    await req("/hub/preview-secret.json",undefined,"",404);
     for (const tile of hub.sections[0].tiles) {
       assert.equal(new URL(tile.image_url).origin, local);
       const thumb = await fetch(tile.image_url);
@@ -72,6 +74,9 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     assert.equal(initial.cameras.length,3);
     assert.equal(initial.energy.electricity.days.length,7);
     await req("/api/action", {id:"light.demo_flur",action:"turn_on"}, tv, 409);
+    await req("/api/action", {id:"light.demo_wohnzimmer",action:"brightness",value:55}, tv);
+    const dimmed = await req("/api/state",undefined,tv);
+    assert.equal(dimmed.controls.find(e=>e.id==="light.demo_wohnzimmer").brightness,55);
     await req("/api/action", {id:"light.demo_wohnzimmer",action:"turn_off"}, tv);
     const s = await req("/api/state",undefined,tv);
     assert.equal(s.controls.find(e=>e.id==="light.demo_wohnzimmer").state,"off");

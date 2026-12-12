@@ -183,9 +183,10 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
   const origin = req.headers.origin;
   const own = origin === "http://" + req.headers.host;
+  const hubManifest = /^\/hub\/preview(?:-\d+\.\d+\.\d+)?\.json$/.test(path);
   const hubRequest = (local || tvPeer) && path.startsWith("/hub/") && ["HEAD", "GET", "OPTIONS"].includes(method);
   if (hubRequest) {
-    if (tvPeer) console.log("TV Smart Hub: " + method + " " + (hubImage(path) || (path === "/hub/preview.json" ? "manifest" : "other")));
+    if (tvPeer) console.log("TV Smart Hub: " + method + " " + (hubImage(path) || (hubManifest ? "manifest" : "other")));
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     if (method === "OPTIONS") return res.writeHead(204).end();
@@ -205,7 +206,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (hubRequest) {
       const file = hubImage(path);
-      if (path !== "/hub/preview.json" && !file) return json(res, 404, { error: "not_found" });
+      if (!hubManifest && !file) return json(res, 404, { error: "not_found" });
       const bytes = file ? await readFile(resolve(project, "scripts/hub", file))
         : Buffer.from(JSON.stringify(hubPreview("http://" + req.headers.host)));
       res.writeHead(200, {
