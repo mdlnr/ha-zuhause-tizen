@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- Group rooms by Home Assistant floor level with area icons, temperatures, and active light counts.
+- Keep unassigned rooms accessible and restore the selected room when returning from details.
+
 ## 1.5.0
 
 - Hide disabled devices and entities, including child entities of disabled devices. Keep temporarily offline devices visible.

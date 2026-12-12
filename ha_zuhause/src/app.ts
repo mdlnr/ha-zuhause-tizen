@@ -5,12 +5,13 @@ interface Entity {
 }
 
 interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
-interface Area { areaId: string; area: string; }
+interface Area { areaId: string; area: string; floorId?: string; iconPath?: string; }
+interface Floor { floorId: string; name: string; level: number | null; iconPath?: string; }
 interface Appointment { ended?: boolean; day?: string; through?: string; time: string; end: string; title: string; label: string; }
 interface Device { key: string; name: string; area: string; ids: string[]; disabled?: boolean; }
 interface Snapshot {
   inventory?: { devices: Device[]; standalone: string[] };
-  areas?: Area[]; roomReadings?: Entity[];
+  areas?: Area[]; floors?: Floor[]; roomReadings?: Entity[];
   agenda: { day?: string; days?: number; items: Appointment[]; status: string } | null;
   lightSummary?: { count: number; on: number; unavailable: boolean };
   homeArea: string; windows: Entity[]; weather: Entity | null; entrance: string;
@@ -160,7 +161,7 @@ interface Window {
   }
   let homeReturn = "";
   let roomId = "";
-  let roomsPage = 0;
+  let roomScroll = 0;
   let roomReturn = "";
   let agendaScroll = 0;
   let selectedDay = "";
@@ -172,6 +173,7 @@ interface Window {
   function navigation(to: Page, target = ""): void {
     if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
     if (page !== to) pageIndex = 0;
+    if (to === "rooms" && page !== "rooms") roomScroll = 0;
     if (to === "agenda" && !target) { selectedDay = ""; agendaScroll = 0; }
     if (to === "devices") {
       deviceFilter = target === "lights" ? "lights" : "all";
@@ -199,7 +201,7 @@ interface Window {
     root.hidden = page === "home" || !token;
     if (!root.childNodes.length) {
       pages.forEach(info => {
-        const node = button("nav-" + info.id, "nav", "", () => navigation(info.id, info.id === "agenda" ? "" : "nav-" + info.id));
+        const node = button("nav-" + info.id, "nav", "", () => navigation(info.id, info.id === "agenda" || info.id === "rooms" ? "" : "nav-" + info.id));
         root.appendChild(add(node, icon(info.icon), el("span", "", info.label)));
       });
     }
@@ -230,6 +232,34 @@ interface Window {
     });
   }
   function roomFor(e: Area): string { return e.area && e.areaId || ""; }
+  function roomIcon(path: string | undefined, fallback: string): HTMLElement {
+    if (!path) return icon(fallback);
+    const holder = el("span", "room-icon");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const shape = document.createElementNS(svg.namespaceURI, "path");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    shape.setAttribute("d", path);
+    svg.appendChild(shape);
+    holder.appendChild(svg);
+    return holder;
+  }
+  function roomTile(room: Area, items: Entity[]): HTMLButtonElement {
+    const id = roomFor(room);
+    const tile = button("room-" + id, "room-card", "", () => {
+      roomReturn = tile.id;
+      roomId = id;
+      roomScroll = byId("floor-list").scrollTop;
+      navigation("room");
+    });
+    const temp = items.filter(e => e.available && (e.domain === "climate" && e.current !== null ||
+      e.kind === "temperature" && e.numeric !== null))[0];
+    const lights = items.filter(e => e.domain === "light" && e.state === "on").length;
+    add(tile, roomIcon(room.iconPath, "apps"), el("strong", "", room.area || "Ohne Bereich"));
+    if (id && temp) tile.appendChild(el("small", "", stateName(temp)));
+    if (lights) tile.appendChild(add(el("span", "room-lights"), icon("bulb-on"), el("span", "", String(lights))));
+    return tile;
+  }
   function roomPage(): void {
     const all = roomEntities();
     const rooms: Area[] = state && state.areas ? state.areas.slice() : [];
@@ -238,25 +268,65 @@ interface Window {
       const id = roomFor(e);
       if (ids.indexOf(id) < 0) { ids.push(id); rooms.push({areaId:id,area:e.area}); }
     });
-    rooms.sort((a,b) => !a.area ? 1 : !b.area ? -1 : a.area.localeCompare(b.area, "de"));
     if (!rooms.length) return empty(content, "Keine Räume", "In Home Assistant einen Bereich anlegen.");
-    const grid = el("div", "tile-grid room-grid");
-    subset(rooms, 16).forEach((room,i) => {
-      const items = all.filter(e => roomFor(e) === roomFor(room));
-      const temp = items.filter(e => e.available && (e.current !== null && e.domain === "climate" || e.kind === "temperature"))[0];
-      const lights = items.filter(e => e.domain === "light" && e.state === "on").length;
-      const tile = button("room-" + i, "tile", "", () => {
-        roomsPage = pageIndex;
-        roomReturn = "room-" + i;
-        roomId = roomFor(room);
-        navigation("room");
-      });
-      grid.appendChild(add(tile, el("h3", "", room.area || "Ohne Bereich"),
-        el("div", "reading", (temp ? stateName(temp) : !items.length ? "Keine Messwerte" : items.length + (items.length === 1 ? " Eintrag" : " Einträge")) +
-          (lights ? "  ·  Licht an " + lights : ""))));
-    });
-    content.appendChild(grid);
-    pager(rooms.length, 16);
+    const floors = state && state.floors || [];
+    const list = el("div", "floor-list");
+    list.id = "floor-list";
+    function group(name: string, path: string | undefined, members: Area[]): void {
+      if (!members.length) return;
+      const section = el("section", "floor");
+      section.appendChild(add(el("h2"), roomIcon(path, "home"), el("span", "", name)));
+      for (let i = 0; i < members.length; i += 4) {
+        const row = el("div", "room-row");
+        members.slice(i, i + 4).forEach(room => {
+          const tile = roomTile(room, all.filter(e => roomFor(e) === roomFor(room)));
+          tile.onfocus = () => {
+            // Include the floor heading when entering the first row in either direction.
+            const top = i === 0 ? section.offsetTop : row.offsetTop;
+            const bottom = row.offsetTop + row.offsetHeight;
+            if (top < list.scrollTop) list.scrollTop = top;
+            if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+            roomScroll = list.scrollTop;
+          };
+          row.appendChild(tile);
+        });
+        section.appendChild(row);
+      }
+      list.appendChild(section);
+    }
+    floors.forEach(floor => group(floor.name, floor.iconPath, rooms.filter(r => r.floorId === floor.floorId)));
+    group(list.childNodes.length ? "Ohne Etage" : "Alle Räume", undefined,
+      rooms.filter(r => !r.floorId || !floors.some(f => f.floorId === r.floorId)));
+    content.appendChild(list);
+    list.scrollTop = roomScroll;
+    if (list.scrollHeight > list.clientHeight) {
+      content.appendChild(el("span", "floor-hint", "↑ ↓   Weitere Räume"));
+    }
+  }
+  function moveRoom(focus: HTMLElement, key: number): boolean {
+    const list = byId("floor-list");
+    if (!list) return false;
+    const rows = list.querySelectorAll(".room-row");
+    if (focus.id === "brand" && key === 40) {
+      (rows[0].firstElementChild as HTMLElement).focus();
+    } else if (focus.classList.contains("nav") && key === 38) {
+      (rows[rows.length - 1].firstElementChild as HTMLElement).focus();
+    } else if (focus.classList.contains("room-card")) {
+      const row = focus.parentElement!;
+      if (key === 37 || key === 39) {
+        const adjacent = key === 37 ? focus.previousElementSibling : focus.nextElementSibling;
+        if (adjacent) (adjacent as HTMLElement).focus();
+      } else {
+        const index = Array.prototype.indexOf.call(rows, row) + (key === 38 ? -1 : 1);
+        const col = Array.prototype.indexOf.call(row.children, focus);
+        if (!rows[index]) byId(key === 38 ? "brand" : "nav-rooms").focus();
+        else {
+          const next = rows[index].children;
+          (next[Math.min(col, next.length - 1)] as HTMLElement).focus();
+        }
+      }
+    } else return false;
+    return true;
   }
   function render(focusId = document.activeElement ? document.activeElement.id : ""): void {
     nav();
@@ -894,6 +964,7 @@ interface Window {
     const buttons = (Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[])
       .filter(b => b.getClientRects().length > 0);
     const focus = document.activeElement as HTMLButtonElement;
+    if (page === "rooms" && viewer.hidden && moveRoom(focus, key)) return;
     if (page === "agenda" && viewer.hidden && moveAgenda(focus, key)) return;
     if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
     if (page === "home" && viewer.hidden && focus.classList.contains("mini")) {
@@ -971,7 +1042,7 @@ interface Window {
         render(deviceReturn);
       } else if (page === "room" && roomReturn) {
         page = "rooms";
-        pageIndex = roomsPage;
+        pageIndex = 0;
         render(roomReturn);
       }
       else if (page !== "home") navigation("home");

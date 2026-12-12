@@ -13,6 +13,8 @@ export class HomeAssistant {
   devices = new Map();
   entities = new Map();
   areas = new Map();
+  areaRegistry = new Map();
+  floors = new Map();
   energySources = [];
   ready = false;
   status = "authorization";
@@ -186,13 +188,16 @@ export class HomeAssistant {
     const generation = this.registryGeneration = (this.registryGeneration || 0) + 1;
     const list = (name, key, value, previous) => this.call("config/" + name + "_registry/list")
       .then(rows => new Map(rows.map(row => [row[key], value(row)]))).catch(() => previous);
-    const [areas, entities, devices] = await Promise.all([
-      list("area", "area_id", row => row.name, this.areas),
+    const [areas, floors, entities, devices] = await Promise.all([
+      list("area", "area_id", row => row, this.areaRegistry),
+      list("floor", "floor_id", row => row, this.floors),
       list("entity", "entity_id", row => row, this.entities),
       list("device", "id", row => row, this.devices)
     ]);
     if (socket !== this.socket || generation !== this.registryGeneration) return;
-    this.areas = areas;
+    this.areaRegistry = areas;
+    this.areas = new Map(Array.from(areas, ([id, row]) => [id, row.name]));
+    this.floors = floors;
     this.entities = entities;
     this.devices = devices;
     if (this.ready) this.onRegistryChange?.();
@@ -203,7 +208,7 @@ export class HomeAssistant {
     this.eventQueue = queued;
     this.eventId = this.nextId;
     await this.call("subscribe_events", { event_type: "state_changed" });
-    for (const name of ["area", "entity", "device"]) {
+    for (const name of ["area", "floor", "entity", "device"]) {
       const id = this.nextId;
       this.registrySubscriptions.add(id);
       this.call("subscribe_events", { event_type: name + "_registry_updated" })

@@ -1,3 +1,4 @@
+import icons from "@mdi/js";
 import { createHash } from "node:crypto";
 
 const entityPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
@@ -93,9 +94,28 @@ export function cameras(entities, config) {
     (e.id === config.doorbellCamera || (config.cameras.length ? config.cameras.includes(e.id) : (e.features & 2) === 2)));
 }
 
+// Resolve only bundled MDI paths. No markup or external icon URLs from HA.
+function mdiPath(name) {
+  if (typeof name !== "string" || !/^mdi:[a-z0-9-]+$/.test(name)) return "";
+  const key = name.replace(/[:-]([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+  return icons[key] || "";
+}
+
+export function registeredFloors(ha) {
+  return Array.from(ha.floors || [], ([floorId, floor]) => {
+    const level = Number.isFinite(floor.level) ? floor.level : null;
+    const fallback = level === -1 ? "negative-1" : level;
+    return { floorId, name: cleanText(floor.name), level,
+      iconPath: mdiPath(floor.icon) || mdiPath("mdi:home-floor-" + fallback) || icons.mdiHome };
+  }).sort((a,b) => Number(a.level === null) - Number(b.level === null) ||
+    b.level - a.level || a.name.localeCompare(b.name, "de", { numeric:true }));
+}
+
 export function registeredRooms(ha) {
-  return Array.from(ha.areas, ([areaId, area]) => ({areaId, area}))
-    .sort((a,b) => a.area.localeCompare(b.area, "de"));
+  return Array.from(ha.areas, ([areaId, area]) => {
+    const row = ha.areaRegistry?.get(areaId);
+    return { areaId, area, floorId: row?.floor_id || "", iconPath: mdiPath(row?.icon) || icons.mdiDoorOpen };
+  }).sort((a,b) => a.area.localeCompare(b.area, "de", { numeric:true }));
 }
 
 // Do not forward registry records or arbitrary entity attributes to the TV.
@@ -156,7 +176,7 @@ export function snapshot(ha, config, energy, bell, agenda = null, includeDevices
   const roomReadings = includeDevices ? readings : readings.filter(e => e.areaId);
   const inventory = includeDevices ? deviceInventory(ha, [...all.filter(e => shown.has(e.id)), ...readings]) : undefined;
   return {
-    areas: registeredRooms(ha), roomReadings, inventory,
+    areas: registeredRooms(ha), floors: registeredFloors(ha), roomReadings, inventory,
     title: config.title, status: ha.status, updated: Date.now(),
     cameras: visibleCameras, heating, favorites,
     controls,

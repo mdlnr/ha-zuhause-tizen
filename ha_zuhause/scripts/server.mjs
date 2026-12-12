@@ -5,7 +5,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
-import { asEntity, catalog, isDisabled, entityDisabled, energyIds, cameras, configuration, controlAction, energyData, registeredRooms, snapshot } from "./model.mjs";
+import { asEntity, catalog, isDisabled, entityDisabled, energyIds, cameras, configuration, controlAction, energyData, registeredFloors, registeredRooms, snapshot } from "./model.mjs";
 import { hubPreview, hubImage } from "./hub.mjs";
 import { fetchAgenda } from "./agenda.mjs";
 import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
@@ -240,7 +240,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { config, catalog: catalog(home), deviceCount: [...home.devices.values()].filter(d => !isDisabled(d)).length,
           registryCount: home.devices.size,
           disabledSelections: Object.values(config).flat().filter(id => typeof id === "string" && entityDisabled(home, id)),
-          areas: registeredRooms(home),
+          areas: registeredRooms(home), floors: registeredFloors(home),
           agendaStatus: agenda?.status, appointmentCount: agenda?.items.length, status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
       }
       if (method === "POST" && path === "/admin/config") {

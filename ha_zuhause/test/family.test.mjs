@@ -188,3 +188,45 @@ test("disabled parents and entities are excluded even when stale states remain",
   ha.call = () => assert.fail("disabled calendar was queried");
   assert.equal((await fetchAgenda(ha,[id],now,zone)).status,"disabled");
 });
+
+test("HA floors stay ordered by level and rooms survive moves, deletions and failed reads", async () => {
+  const { HomeAssistant } = await import("../scripts/ha.mjs");
+  const ha = new HomeAssistant("http://ha.example.test");
+  const floors = [
+    {floor_id:"cellar", name:"Basement", level:-1},
+    {floor_id:"out", name:"Garden", level:null},
+    {floor_id:"main", name:"Ground", level:0},
+    {floor_id:"top", name:"Upper", level:1, icon:"mdi:home-floor-1"}
+  ];
+  const areas = [
+    {area_id:"a", name:"Room", floor_id:"top", icon:"mdi:bed"},
+    {area_id:"b", name:"Shed", floor_id:null, icon:"https://private.test"},
+    {area_id:"c", name:"Closet", floor_id:"missing"}
+  ];
+  let offline = false;
+  ha.call = async type => {
+    if (offline) throw Error("offline");
+    if (type === "config/floor_registry/list") return floors;
+    if (type === "config/area_registry/list") return areas;
+    return [];
+  };
+  const read = async () => {
+    await ha.refreshRegistries();
+    return snapshot(ha, configuration(), null, null);
+  };
+  const data = await read();
+  assert.deepEqual(data.floors.map(f=>f.level), [1,0,-1,null]);
+  assert.equal(data.areas.length,3);
+  assert.equal(data.areas.find(a=>a.areaId==="a").floorId, "top");
+  assert.match(data.floors[0].iconPath, /^M/);
+  assert.ok(data.areas.every(a=>a.iconPath.startsWith("M")));
+  assert.doesNotMatch(JSON.stringify(data), /private.test/);
+  areas[0] = {...areas[0], floor_id:"main"};
+  floors.pop();
+  const updated = await read();
+  assert.equal(updated.floors.length,3);
+  assert.equal(updated.areas.find(a=>a.areaId==="a").floorId, "main");
+  offline = true;
+  assert.deepEqual((await read()).floors, updated.floors);
+  assert.deepEqual((await read()).areas, updated.areas);
+});

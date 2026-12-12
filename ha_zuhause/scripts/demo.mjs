@@ -6,6 +6,17 @@ export function demoAssistant() {
   const home = {
     status: "demo", ready: true, devices: new Map(),
     areas: new Map([["living","Wohnzimmer"],["office","Büro"],["bed","Schlafzimmer"],["kitchen","Küche"],["outside","Garten"],["entry","Eingang"]]),
+    floors: new Map([
+      ["main", { name: "Erdgeschoss", level: 0 }],
+      ["down", { name: "Keller", level: -1 }],
+      ["up", { name: "Obergeschoss", level: 1 }]
+    ]),
+    areaRegistry: new Map([
+      ["living","main","sofa"], ["office","up","desk"], ["bed","up","bed"],
+      ["kitchen","main","silverware-fork-knife"], ["entry","main","door"],
+      ["outside",null,"tree"], ["bath","up","bathtub"], ["kids","up","human-child"],
+      ["laundry","down","washing-machine"], ["storage","down","archive"]
+    ].map(([area_id, floor_id, icon]) => [area_id, {floor_id, icon: "mdi:" + icon}])),
     entities: new Map([
       ["climate.demo_wohnen","living"], ["light.demo_wohnzimmer","living"], ["camera.demo_wohnzimmer","living"],
       ["switch.demo_steckdose","living"], ["light.demo_buero","office"], ["climate.demo_schlafen","bed"],
@@ -43,6 +54,10 @@ export function demoAssistant() {
     },
     stop: async () => {}
   };
+  home.areas.set("bath", "Badezimmer");
+  home.areas.set("kids", "Kinderzimmer");
+  home.areas.set("laundry", "Waschküche");
+  home.areas.set("storage", "Vorrat");
   for (const [id, entry] of home.entities) {
     entry.device_id = "device_" + id;
     home.devices.set(entry.device_id, { name: home.states.get(id).attributes.friendly_name, area_id: entry.area_id });

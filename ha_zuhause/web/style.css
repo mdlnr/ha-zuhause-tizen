@@ -134,10 +134,23 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 .device-grid .tile h3 { font-size: 31px; margin: 6px 0; }
 .device-grid .tile div, .device-grid .tile small { font-size: 24px; }
 .device-grid .tile:focus > * { color: inherit; }
-.room-grid .tile { height: 131px; width: calc(25% - 20px); padding: 15px 25px; }
-.room-grid .tile .reading { color: #c1c6cc; font-size: 28px; font-weight: 400; }
-.room-grid .tile:focus { background: #d1ff00; color: #090a0d; }
-.room-grid .tile:focus .reading { color: #090a0d; }
+.floor-list { position: relative; height: 648px; overflow-x: hidden; overflow-y: auto; padding: 0 12px; }
+.floor-list::-webkit-scrollbar { width: 8px; }
+.floor-list::-webkit-scrollbar-thumb { background: #747881; border-radius: 6px; }
+.floor-hint { position: absolute; top: 174px; right: 77px; font-size: 25px; color: #bfc2cd; }
+.floor h2 { display: flex; align-items: center; height: 52px; padding-bottom: 12px; font-size: 32px; font-weight: 600; }
+.floor h2 .room-icon, .floor h2 .icon { width: 36px; height: 36px; margin-right: 14px; }
+.room-row { display: flex; height: 164px; margin: 0 -9px; }
+.room-card { flex: 0 0 calc(25% - 18px); position: relative; height: 146px; min-width: 0; margin: 0 9px; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 22px; background: linear-gradient(135deg,#242732,#191b22); border: 1px solid #373b48; }
+.room-card:focus { background: #d1ff00; color: #090a0d; box-shadow: none; border-color: #d1ff00; }
+.room-icon, .room-card > .icon { display: block; width: 45px; height: 45px; flex-shrink: 0; }
+.room-icon svg { width: 100%; height: 100%; fill: currentColor; }
+.room-card strong { display: block; font-size: 31px; max-width: 94%; margin-top: 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.room-card small { font-size: 25px; color: #c6cad1; margin-top: 3px; }
+.room-lights { display: flex; align-items: center; position: absolute; top: 15px; right: 20px; font-size: 23px; color: #ffd35a; }
+.room-lights .icon { width: 28px; height: 28px; margin-right: 4px; }
+.room-card:focus .icon { filter: brightness(0); }
+.room-card:focus small, .room-card:focus .room-lights { color: inherit; }
 .calendar-panel { display: flex; padding: 0 12px; height: 646px; }
 .calendar-week { width: 508px; flex-shrink: 0; }
 .calendar-day { display: flex; align-items: center; width: 100%; height: 82px; margin-bottom: 12px; padding: 0 24px; background: #181a20; border-radius: 17px; }

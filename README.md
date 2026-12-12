@@ -4,7 +4,7 @@ A remote-friendly Home Assistant dashboard for the Samsung Q6FN on Tizen 4.0 and
 
 ## Family dashboard
 
-Select the house or the **Räume** shortcut to open all registered Home Assistant areas, 16 per page. This includes empty areas. The entity area takes priority over its device area. Unassigned dashboard entries appear under **Ohne Bereich**. The room view also includes common household readings and device states that were omitted from the favorites or heating selection. Changes to devices still require explicit individual permission. Registry changes refresh the list on receipt of Home Assistant registry events or on reconnect.
+Select the house or the **Räume** shortcut to open all registered Home Assistant areas grouped by floor, highest level first. Use Up and Down to scroll between rows. Back from room details restores the selected tile. Empty areas stay visible. Areas without a known floor appear under **Ohne Etage**. When no floor assignments are available the app shows **Alle Räume**. The relay resolves configured Material Design Icons locally using @mdi/js (Pictogrammers). The entity area takes priority over its device area. Unassigned dashboard entries appear under **Ohne Bereich**. The room view also includes common household readings and device states that were omitted from the favorites or heating selection. Changes to devices still require explicit individual permission. Registry changes refresh the list on receipt of Home Assistant registry events or on reconnect.
 
 **Geräte → Alle Geräte** lists enabled Home Assistant devices by area, 12 devices per page. Disabled entities and devices are omitted, including entities on disabled devices. Temporarily unavailable devices stay visible. Press OK to view supported readings and approved controls, then Back to return to the same tile. Use Right on the last tile or Left on the first to turn pages. **Ohne Bereich** filters devices with no assigned area. **Ohne Gerät** lists supported dashboard entities without a registry device. **Licht** opens all light entities and **Freigegeben** shows only those entities selected for control. Pairing grants visibility of device names, areas, and supported household readings, including unassigned readings. Update both the relay and TV app to 1.4 or newer for this view.
 
@@ -36,7 +36,7 @@ The setup page saves choices in the relay's private configuration, so changing t
 
 The Home Assistant App contains the relay and FFmpeg. It uses Supervisor's internal API and runtime credential. The TV never receives that credential.
 
-1. For a private repository, download the **ha-zuhause-local-app-source.tar.gz** artifact from the [Build HA Zuhause workflow](https://github.com/mdlnr/ha-zuhause-tizen/actions). Extract the `ha_zuhause` directory into the local Apps directory on the HA host, conventionally `/addons/ha_zuhause`. You can also copy the directory from a private clone.
+1. For a private repository, download the **ha-zuhause-local-app-source.tar.gz** artifact from the [Build HA Zuhause workflow](https://github.com/mdlnr/ha-zuhause-tizen/actions). Extract the `ha_zuhause` directory into the local Apps directory on the HA host, `/local_apps/ha_zuhause` (older installations may use `/addons/ha_zuhause`). You can also copy the directory from a private clone.
 2. Reload the Home Assistant App Store, install **HA Zuhause** from Local apps, and set its options:
    - `relay_host` is the HA host's LAN IP or a DNS name the TV and setup device can resolve.
    - `tv_ip` is the IPv4 address of the TV.
