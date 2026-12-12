@@ -1,0 +1,512 @@
+interface Entity {
+  id: string; domain: string; name: string; area: string; state: string; available: boolean;
+  numeric: number | null; unit: string; kind: string; current: number | null; setpoint: number | null;
+  hvac: string; features: number; battery: boolean;
+}
+
+interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
+interface Snapshot {
+  title: string; status: string; cameras: Entity[]; heating: Entity[]; favorites: Entity[]; controls: Entity[];
+  energy: { electricity: EnergyGroup; gas: EnergyGroup } | null; controlEnabled: boolean;
+  bell: { id: string; cameraId: string; at: number; seconds: number } | null;
+}
+
+interface AVPlay {
+  open(url: string): void; setListener(listener: Record<string, ((value?: any) => void)>): void;
+  setDisplayRect(x: number, y: number, width: number, height: number): void;
+  setDisplayMethod(method: string): void;
+  prepareAsync(success: () => void, failure: () => void): void;
+  play(): void; getState(): string; stop(): void; close(): void;
+}
+interface Window {
+  HA_DASHBOARD_RELAY_ORIGIN?: string;
+  webapis?: { avplay: AVPlay };
+  tizen?: { application: { getCurrentApplication(): { exit(): void } } };
+}
+
+(function () {
+  type Page = "home" | "cameras" | "energy" | "heating" | "devices" | "settings";
+  const pages: { id: Page; label: string; icon: string; subtitle: string }[] = [
+    { id: "home", label: "Übersicht", icon: "⌂", subtitle: "Dein Zuhause auf einen Blick" },
+    { id: "cameras", label: "Kameras", icon: "◉", subtitle: "Livebilder aus Home Assistant" },
+    { id: "energy", label: "Energie", icon: "ϟ", subtitle: "Tagesverbrauch der letzten sieben Tage" },
+    { id: "heating", label: "Heizung", icon: "♨", subtitle: "Räume, Temperaturen und Heizkreise" },
+    { id: "devices", label: "Geräte", icon: "◈", subtitle: "Licht und freigegebene Geräte steuern" },
+    { id: "settings", label: "Verbindung", icon: "⚙", subtitle: "TV und Home Assistant verbinden" }
+  ];
+  const byId = (id: string) => document.getElementById(id) as HTMLElement;
+  const content = byId("content");
+  const shell = byId("shell");
+  const viewer = byId("viewer");
+  const video = byId("video");
+  const avplay = window.webapis && window.webapis.avplay;
+  const origin = /^https?:/.test(window.location.protocol) ? window.location.origin :
+    window.HA_DASHBOARD_RELAY_ORIGIN || "http://homeassistant.local:8766";
+  const setupUrl = origin + "/setup";
+  const tvStore = "ha-dashboard-q6-tv";
+  let token = "";
+  try { token = window.localStorage.getItem(tvStore) || ""; } catch (_) {}
+
+  let page: Page = "home";
+  let pageIndex = 0;
+  let state: Snapshot | null = null;
+  let status = "connecting";
+  let pair: { id: string; code: string } | null = null;
+  let connecting = false;
+  let snapshotKey = "";
+  let seenBell = "";
+  let knownBell = false;
+  let networkRetry = 0;
+  let feedbackTimer = 0;
+  let selected: Entity | null = null;
+  let mediaId = "";
+  let viewerGeneration = 0;
+  let viewerSourcePath = "";
+  let viewerTimer = 0;
+  let bellTimer = 0;
+  let full = false;
+  let restore = "";
+  let runningControl = "";
+
+  function el(tag: string, cls = "", text = ""): HTMLElement {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+  function button(id: string, cls: string, text: string, action: () => void): HTMLButtonElement {
+    const node = el("button", cls, text) as HTMLButtonElement;
+    node.type = "button";
+    node.id = id;
+    node.onclick = action;
+    return node;
+  }
+  function add(parent: HTMLElement, ...children: HTMLElement[]): HTMLElement {
+    children.forEach(child => parent.appendChild(child));
+    return parent;
+  }
+  function format(value: number | null, digits = 1): string {
+    return value !== null && isFinite(value) ? value.toLocaleString("de-DE", { maximumFractionDigits: digits }) : "—";
+  }
+  function statusLabel(value: string): string {
+    const labels: { [key: string]: string } = {
+      connected: "Home Assistant verbunden", demo: "Demo · Beispieldaten", offline: "Offline · verbinde neu",
+      connecting: "Verbindung wird aufgebaut", authorization: "HA-Anmeldung ausstehend",
+      authorization_expired: "HA-Anmeldung abgelaufen", pairing: "TV koppeln"
+    };
+    return labels[value] || "Verbindung nicht verfügbar";
+  }
+  function stateName(e: Entity): string {
+    if (!e.available) return "Nicht verfügbar";
+    if (e.domain === "climate" && e.current !== null) return format(e.current) + " °C";
+    if (e.numeric !== null) return format(e.numeric) + (e.unit ? " " + e.unit : "");
+    const states: { [key: string]: string } = {
+      on: "An", off: "Aus", heat: "Heizen", cool: "Kühlen", idle: "Bereit", heating: "Heizt",
+      playing: "Spielt", paused: "Pausiert", partlycloudy: "Teilweise bewölkt", rainy: "Regen",
+      cloudy: "Bewölkt", sunny: "Sonnig", "clear-night": "Klar", streaming: "Live", recording: "Aufnahme"
+    };
+    return states[e.state] || e.state || "—";
+  }
+  function req(method: string, path: string, data?: object): Promise<any> {
+    return new Promise(function (resolve, reject) {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, origin + path, true);
+      xhr.timeout = path === "/api/stream" ? 80000 : 10000;
+      if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
+      if (data) xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.onload = function () {
+        if (xhr.status < 200 || xhr.status >= 300) return reject(xhr.status);
+        try { resolve(JSON.parse(xhr.responseText)); } catch (_) { reject(502); }
+      };
+      xhr.onerror = xhr.ontimeout = function () { reject(0); };
+      xhr.send(data ? JSON.stringify(data) : null);
+    });
+  }
+  function storeKey(value: string): void {
+    token = value;
+    try {
+      if (value) window.localStorage.setItem(tvStore, value);
+      else window.localStorage.removeItem(tvStore);
+    } catch (_) {}
+  }
+  function feed(message: string): void {
+    byId("feedback").textContent = message;
+    window.clearTimeout(feedbackTimer);
+    feedbackTimer = window.setTimeout(function () { byId("feedback").textContent = ""; }, 5500);
+  }
+  function navigation(to: Page): void {
+    if (page !== to) pageIndex = 0;
+    page = to;
+    render("nav-" + page);
+  }
+  function nav(): void {
+    const root = byId("nav");
+    if (root.childNodes.length) {
+      pages.forEach(info => byId("nav-" + info.id).className = "nav" + (page === info.id ? " current" : ""));
+      return;
+    }
+    pages.forEach(info => {
+      const node = button("nav-" + info.id, "nav" + (page === info.id ? " current" : ""), "", () => navigation(info.id));
+      add(node, el("span", "nav-icon", info.icon), el("span", "", info.label));
+      root.appendChild(node);
+    });
+  }
+  function render(focusId = document.activeElement ? document.activeElement.id : ""): void {
+    nav();
+    const meta = pages.filter(item => item.id === page)[0];
+    byId("page-title").textContent = page === "home" && state ? state.title : meta.label;
+    byId("page-subtitle").textContent = meta.subtitle;
+    byId("connection").textContent = statusLabel(status);
+    byId("connectionDot").className = "dot" + (status === "connected" || status === "demo" ? " online" : "");
+    content.textContent = "";
+    if (!token && page !== "settings") configure(content, true);
+    else if (page === "settings") configure(content, false);
+    else if (page === "home") overview();
+    else if (page === "cameras") cameraPage();
+    else if (page === "energy") energyPage();
+    else if (page === "heating") entityPage(state ? state.heating : [], "Temperaturen und Heizkreise", true);
+    else entityPage(state ? state.controls : [], "Geräte", true);
+    if (!viewer.hidden) return;
+    const target = focusId && document.getElementById(focusId);
+    if (target && !(target as HTMLButtonElement).disabled) target.focus();
+    else (document.querySelector("#content button:not([disabled])") as HTMLElement || byId("nav-" + page)).focus();
+  }
+  function empty(root: HTMLElement, title: string, message: string): void {
+    root.appendChild(add(el("section", "segment empty"), el("h2", "", title), el("p", "", message)));
+  }
+  function configure(root: HTMLElement, focusPair: boolean): void {
+    const card = el("section", "segment empty");
+    root.appendChild(card);
+    if (!token) {
+      add(card, el("h2", "", "Fernseher koppeln"),
+        el("p", "", "Öffne die Einrichtungsseite im Browser, gib den Code aus den Relay-Protokollen ein und bestätige diesen TV-Code."),
+        el("p", "setup-url", setupUrl));
+      if (pair) add(card, el("div", "hero-code", pair.code));
+      else add(card, el("p", "", "Warte auf das Relay auf dem Mac …"));
+      if (!focusPair) card.appendChild(button("pair-refresh", "", "Code aktualisieren", () => { pair = null; poll(); }));
+      return;
+    }
+    add(card, el("h2", "", statusLabel(status)), el("p", "", "Entitäten, Energiequellen, Steuerung und Türklingel lassen sich auf der Einrichtungsseite ändern."),
+      el("p", "setup-url", setupUrl));
+    card.appendChild(button("diagnostic", "", "Testbild starten", () => showCamera(null)));
+  }
+  function heading(title: string, aside = ""): void {
+    content.appendChild(add(el("div", "section-head"), el("h2", "", title), el("span", "", aside)));
+  }
+  function overview(): void {
+    const hero = el("div", "segment hero");
+    const text = add(el("div"), el("h2", "", "Alles auf einen Blick"),
+      el("p", "", state ? state.cameras.length + " Kameras · " + state.heating.length + " Heizwerte · " + state.controls.length + " Geräte" : "Warte auf Daten aus Home Assistant …"));
+    add(hero, text, button("home-cameras", "", "Kameras öffnen", () => navigation("cameras")));
+    content.appendChild(hero);
+    heading("Favoriten", "In der Einrichtung änderbar");
+    if (!state || !state.favorites.length) return empty(content, "Keine Favoriten", "Sobald Home Assistant verbunden ist, erscheinen hier die ausgewählten Entitäten.");
+    const grid = el("div", "tile-grid");
+    state.favorites.slice(0, 6).forEach(eTile);
+    function eTile(e: Entity): void { grid.appendChild(entityTile(e, false)); }
+    content.appendChild(grid);
+  }
+  function pager(total: number, size: number): void {
+    const max = Math.max(0, Math.ceil(total / size) - 1);
+    if (!max) return;
+    const back = button("page-prev", "", "‹ Vorherige", () => { pageIndex--; render("page-prev"); });
+    const next = button("page-next", "", "Nächste ›", () => { pageIndex++; render("page-next"); });
+    back.disabled = pageIndex <= 0;
+    next.disabled = pageIndex >= max;
+    content.appendChild(add(el("div", "pager"), el("span", "", "Seite " + (pageIndex + 1) + " von " + (max + 1)), back, next));
+  }
+  function subset(items: Entity[], size: number): Entity[] {
+    pageIndex = Math.min(Math.max(0, pageIndex), Math.max(0, Math.ceil(items.length / size) - 1));
+    return items.slice(pageIndex * size, (pageIndex + 1) * size);
+  }
+  function cameraPage(): void {
+    const cameras = state ? state.cameras : [];
+    heading("Live-Quellen", cameras.length + " verfügbar oder eingerichtet");
+    if (!cameras.length) return empty(content, "Keine Streaming-Kamera gefunden",
+      "Sobald eine Kamera in Home Assistant HLS unterstützt, erscheint sie hier. Weitere Quellen lassen sich in der Einrichtung auswählen.");
+    const grid = el("div", "tile-grid");
+    subset(cameras, 6).forEach(e => {
+      const tile = button("cam-" + e.id, "tile camera-tile tappable", "", () => {
+        if (e.available) showCamera(e);
+        else feed("Diese Kamera meldet sich derzeit nicht.");
+      });
+      add(tile, el("span", "cam-icon", "◉"), el("h3", "", e.name), el("p", "", e.area || "Home Assistant"),
+        el("strong", "", !e.available ? "Nicht verfügbar" : e.battery ? "Startet bei Auswahl" : "Live öffnen"));
+      grid.appendChild(tile);
+    });
+    content.appendChild(grid);
+    pager(cameras.length, 6);
+  }
+  function entityTile(e: Entity, interactive: boolean): HTMLElement {
+    const tile = el("article", "tile");
+    const temperature = e.current !== null ? e.current : e.setpoint;
+    const second = e.domain === "weather" && temperature !== null ? format(temperature) + " °C" :
+      e.domain === "climate" && e.setpoint !== null ? "Soll " + format(e.setpoint) + " °C" +
+      (e.hvac === "heating" ? " · Heizt" : "") : e.area || (e.domain === "sensor" ? "Messwert" : "");
+    const label = e.domain === "weather" && e.name === "Home" ? "Wetter" : e.name;
+    add(tile, el("h3", "", label), el("div", "reading " + (e.state === "on" ? "good" : ""), stateName(e)),
+      el("small", "", second));
+    if (!interactive || !state || !state.controlEnabled || !e.available ||
+      !state.controls.some(item => item.id === e.id) || status !== "connected" && status !== "demo") return tile;
+    const holder = el("div", "controls");
+    if (["light", "switch", "fan"].indexOf(e.domain) >= 0 && (e.state === "on" || e.state === "off")) {
+      const on = e.state === "on";
+      holder.appendChild(button("toggle-" + e.id, "", on ? "Ausschalten" : "Einschalten", () => control(e, on ? "turn_off" : "turn_on")));
+    } else if (e.domain === "climate" && e.setpoint !== null && (e.features & 1)) {
+      const setpoint = e.setpoint;
+      add(holder, button("down-" + e.id, "", "− 0,5 °C", () => control(e, "temperature", setpoint - 0.5)),
+        button("up-" + e.id, "", "+ 0,5 °C", () => control(e, "temperature", setpoint + 0.5)));
+    } else if (e.domain === "media_player" && (e.features & 1) && (e.features & 16384)) {
+      holder.appendChild(button("media-" + e.id, "", "Play / Pause", () => control(e, "play_pause")));
+    }
+    tile.appendChild(holder);
+    return tile;
+  }
+  function entityPage(items: Entity[], label: string, interactive: boolean): void {
+    heading(label, items.length + " Entitäten");
+    if (!items.length) return empty(content, "Noch keine passenden Entitäten", "Passende Entitäten erscheinen automatisch. Eigene Auswahl und Steuerung sind in der Einrichtung möglich.");
+    const grid = el("div", "tile-grid");
+    subset(items, 6).forEach(e => grid.appendChild(entityTile(e, interactive)));
+    content.appendChild(grid);
+    pager(items.length, 6);
+  }
+  function chart(group: EnergyGroup | null, title: string, cls: string): HTMLElement {
+    const box = add(el("article", "segment chart " + cls), el("h2", "", title));
+    if (!group || !group.days.length || !group.days.some(d => d.value !== null)) {
+      return add(box, el("p", "", "Keine Messwerte verfügbar. Quelle in der Einrichtung wählen oder in Home Assistant prüfen."));
+    }
+    const last = group.days[group.days.length - 1];
+    const latest = add(el("p"), el("strong", "", format(last.value, 2)), el("span", "", group.unit + " heute"));
+    box.appendChild(latest);
+    const chart = el("div", "columns");
+    let max = 0.01;
+    group.days.forEach(d => { if (d.value !== null) max = Math.max(max, d.value); });
+    group.days.forEach(d => {
+      const bar = el("div", "bar" + (d.value === null ? " missing" : ""));
+      if (d.value !== null) bar.style.height = Math.max(1, Math.round(d.value / max * 85)) + "%";
+      bar.appendChild(el("span", "", format(d.value, 1)));
+      chart.appendChild(add(el("div", "column"), add(el("div", "bar-box"), bar), el("span", "label", d.label)));
+    });
+    return add(box, chart);
+  }
+  function energyPage(): void {
+    const energy = state && state.energy;
+    heading("Verbrauch", "Fehlende Werte werden als — angezeigt");
+    content.appendChild(add(el("div", "charts"), chart(energy && energy.electricity, "Strom aus dem Netz", "electric"),
+      chart(energy && energy.gas, "Gas", "gas")));
+  }
+  function control(e: Entity, action: string, value?: number): void {
+    if (runningControl) return;
+    runningControl = e.id;
+    feed(e.name + " · sende …");
+    req("POST", "/api/action", { id: e.id, action, value }).then(() => feed(e.name + " · bestätigt"),
+      () => feed(e.name + " · Steuerung nicht verfügbar")).then(() => { runningControl = ""; poll(); });
+  }
+
+  function adjustVideo(): void {
+    if (!avplay || !viewerSourcePath) return;
+    const bounds = video.getBoundingClientRect();
+    avplay.setDisplayRect(Math.round(bounds.left / 2), Math.round(bounds.top / 2),
+      Math.round(bounds.width), Math.round(bounds.height));
+  }
+  function closePlayer(): void {
+    if (!avplay) return;
+    try { if (/^(READY|PLAYING|PAUSED)$/.test(avplay.getState())) avplay.stop(); } catch (_) {}
+    try { if (avplay.getState() !== "NONE") avplay.close(); } catch (_) {}
+  }
+  function toggleFull(): void {
+    full = !full;
+    if (full) viewer.classList.add("fullscreen");
+    else viewer.classList.remove("fullscreen");
+    byId("viewer-full").textContent = full ? "Fenster" : "Vollbild";
+    try { adjustVideo(); } catch (_) { byId("player-state").textContent = "Vollbild nicht verfügbar"; }
+  }
+  function closeViewer(back = true): void {
+    viewerGeneration++;
+    window.clearTimeout(viewerTimer);
+    window.clearTimeout(bellTimer);
+    const previous = mediaId;
+    mediaId = "";
+    viewerSourcePath = "";
+    selected = null;
+    closePlayer();
+    viewer.hidden = true;
+    viewer.className = "";
+    shell.hidden = false;
+    if (previous) req("POST", "/api/stream/stop", { requestId: previous }).catch(() => {});
+    if (back) render(restore);
+  }
+  function showCamera(e: Entity | null, seconds = 0): void {
+    const source = e ? e.id : "pattern";
+    if (viewer.hidden) restore = document.activeElement ? document.activeElement.id : "";
+    else closeViewer(false);
+    selected = e;
+    full = false;
+    const generation = ++viewerGeneration;
+    const requestId = "tv" + Date.now().toString(36) + generation.toString(36);
+    mediaId = requestId;
+    shell.hidden = true;
+    viewer.hidden = false;
+    byId("camera-name").textContent = e ? e.name : "Testbild";
+    const note = byId("player-state");
+    note.textContent = "Stream wird vorbereitet …";
+    const controls = byId("viewer-actions");
+    controls.textContent = "";
+    add(controls, button("viewer-back", "", "Zurück", () => closeViewer()),
+      button("viewer-full", "", "Vollbild", toggleFull),
+      button("viewer-again", "", "Neu starten", () => showCamera(selected)));
+    if (e && state && state.cameras.length > 1) {
+      controls.appendChild(button("viewer-next", "", "Nächste Kamera", () => {
+        if (!state || !selected) return;
+        const list = state.cameras.filter(camera => camera.available);
+        const index = list.map(camera => camera.id).indexOf(selected.id);
+        if (list.length) showCamera(list[(index + 1) % list.length]);
+      }));
+    }
+    byId("viewer-back").focus();
+    if (seconds) bellTimer = window.setTimeout(() => closeViewer(), (seconds + 15) * 1000);
+
+    function fail(message: string): void {
+      if (generation !== viewerGeneration) return;
+      window.clearTimeout(viewerTimer);
+      closePlayer();
+      viewer.classList.remove("playing");
+      if (mediaId) req("POST", "/api/stream/stop", { requestId }).catch(() => {});
+      mediaId = "";
+      viewerSourcePath = "";
+      note.textContent = message;
+      if (!seconds) byId("viewer-again").focus();
+    }
+
+    if (!avplay) {
+      note.textContent = "AVPlay ist auf dem Samsung-TV verfügbar.";
+      return;
+    }
+    const player = avplay;
+    req("POST", "/api/stream", { entity: source, requestId }).then(result => {
+      if (generation !== viewerGeneration) return;
+      if (!/^\/hls\/[a-f0-9]{48}\/live\.m3u8$/.test(result.path)) return fail("Ungültige Streaming-Adresse");
+      viewerSourcePath = result.path;
+      try {
+        let started = false;
+        player.open(origin + viewerSourcePath);
+        player.setListener({
+          onbufferingstart: () => { if (generation === viewerGeneration) note.textContent = "Puffert …"; },
+          onbufferingcomplete: () => { if (generation === viewerGeneration && started) note.textContent = "Spielt"; },
+          oncurrentplaytime: (ms) => {
+            if (generation !== viewerGeneration || started || !(ms > 0)) return;
+            started = true;
+            note.textContent = "Spielt";
+            window.clearTimeout(viewerTimer);
+            if (seconds) {
+              window.clearTimeout(bellTimer);
+              bellTimer = window.setTimeout(() => closeViewer(), seconds * 1000);
+            }
+          },
+          onstreamcompleted: () => fail("Stream beendet"),
+          onerror: () => fail("AVPlay konnte den Stream nicht wiedergeben")
+        });
+        adjustVideo();
+        player.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+        viewerTimer = window.setTimeout(() => fail("Zeitüberschreitung beim Start"), 25000);
+        player.prepareAsync(() => {
+          if (generation !== viewerGeneration) return;
+          try { viewer.classList.add("playing"); player.play(); } catch (_) { fail("Start der Wiedergabe fehlgeschlagen"); }
+        }, () => fail("AVPlay konnte den Stream nicht öffnen"));
+      } catch (_) { fail("AVPlay konnte den Stream nicht öffnen"); }
+    }, () => fail("Die Kamera liefert gerade keinen HLS-Stream"));
+  }
+
+  function poll(): void {
+    if (connecting || document.hidden) return;
+    connecting = true;
+    const task = token ? req("GET", "/api/state").then((next: Snapshot) => {
+      status = next.status;
+      state = next;
+      if (!knownBell) { knownBell = true; seenBell = next.bell ? next.bell.id : ""; }
+      else if (next.bell && next.bell.id !== seenBell && next.status === "connected") {
+        seenBell = next.bell.id;
+        const bell = next.bell;
+        const e = next.cameras.filter(camera => camera.id === bell.cameraId)[0];
+        if (e && Date.now() - bell.at < 20000 && viewer.hidden) showCamera(e, bell.seconds);
+      }
+      const changed = JSON.stringify(next, (key, value) => key === "updated" ? undefined : value);
+      if (changed !== snapshotKey) { snapshotKey = changed; render(); }
+    }, (code: number) => {
+      if (code === 401) { storeKey(""); state = null; pair = null; status = "pairing"; snapshotKey = ""; }
+      else status = "offline";
+      render();
+    }) : (pair ? req("POST", "/api/pair/check", { id: pair.id }) : req("POST", "/api/pair", {})).then(result => {
+      if (result.token) {
+        storeKey(result.token);
+        pair = null;
+        status = "connecting";
+        render("nav-home");
+      } else if (result.code) {
+        pair = result;
+        status = "pairing";
+        render();
+      }
+    }, (code: number) => {
+      if (code === 404) pair = null;
+      status = "offline";
+      render();
+    });
+    task.then(() => {
+      connecting = false;
+      networkRetry = status === "offline" ? Math.min(networkRetry + 1, 4) : 0;
+      window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(poll, 1800 + networkRetry * 900);
+    });
+  }
+  let pollTimer = 0;
+  function move(key: number): void {
+    const root = viewer.hidden ? shell : viewer;
+    const buttons = Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[];
+    const focus = document.activeElement as HTMLButtonElement;
+    if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
+    const a = focus.getBoundingClientRect();
+    const x = a.left + a.width / 2, y = a.top + a.height / 2;
+    const horizontal = key === 37 || key === 39;
+    const direction = key === 37 || key === 38 ? -1 : 1;
+    let best: HTMLButtonElement | null = null;
+    let score = Infinity;
+    buttons.forEach(b => {
+      if (b === focus || !b.getClientRects().length) return;
+      const r = b.getBoundingClientRect();
+      const xx = r.left + r.width / 2 - x, yy = r.top + r.height / 2 - y;
+      const main = (horizontal ? xx : yy) * direction, side = Math.abs(horizontal ? yy : xx);
+      const n = main + side * 3;
+      if (main > 10 && n < score) { best = b; score = n; }
+    });
+    if (best) (best as HTMLElement).focus();
+  }
+  document.addEventListener("keydown", event => {
+    const code = event.keyCode;
+    if (code >= 37 && code <= 40) { event.preventDefault(); move(code); }
+    else if (code === 13 && document.activeElement?.tagName === "BUTTON") {
+      event.preventDefault();
+      if (!event.repeat) (document.activeElement as HTMLButtonElement).click();
+    } else if (code === 10009 || code === 27) {
+      event.preventDefault();
+      if (!viewer.hidden) {
+        if (full) toggleFull(); else closeViewer();
+      } else if (page !== "home") navigation("home");
+      else if (window.tizen) window.tizen.application.getCurrentApplication().exit();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && !viewer.hidden) closeViewer();
+    if (!document.hidden) { window.clearTimeout(pollTimer); poll(); }
+  });
+
+  function clock(): void {
+    const now = new Date();
+    byId("clock").textContent = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    byId("date").textContent = now.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  }
+  clock();
+  window.setInterval(clock, 10000);
+  render("nav-home");
+  poll();
+}());

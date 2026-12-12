@@ -1,0 +1,162 @@
+const entityPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const statisticPattern = /^[a-z0-9_]+[.:][a-z0-9_]+$/;
+const cleanText = (value, limit = 100) => typeof value === "string" ? value.trim().slice(0, limit) : "";
+
+export const supportedControls = new Set(["light", "switch", "fan", "climate", "media_player"]);
+const emptyConfig = {
+  title: "Zuhause", favorites: [], heating: [], cameras: [], controls: [],
+  electricity: "", gas: "", doorbellEntity: "", doorbellCamera: "", doorbellSeconds: 30
+};
+
+export function configuration(input) {
+  input = input && typeof input === "object" ? input : {};
+  const ids = (key, predicate = () => true) => Array.isArray(input[key])
+    ? [...new Set(input[key].filter(id => typeof id === "string" && entityPattern.test(id) && predicate(id)))].slice(0, 100)
+    : [];
+  const entity = (key, valid) => typeof input[key] === "string" && entityPattern.test(input[key]) && valid(input[key])
+    ? input[key] : "";
+  const number = Number(input.doorbellSeconds);
+  return {
+    ...emptyConfig,
+    title: cleanText(input.title, 44) || emptyConfig.title,
+    favorites: ids("favorites"),
+    heating: ids("heating"),
+    cameras: ids("cameras", id => id.startsWith("camera.")),
+    controls: ids("controls", id => supportedControls.has(id.split(".")[0])),
+    electricity: statisticPattern.test(input.electricity || "") ? input.electricity : "",
+    gas: statisticPattern.test(input.gas || "") ? input.gas : "",
+    doorbellEntity: entity("doorbellEntity", id => /^(binary_sensor|event)\./.test(id)),
+    doorbellCamera: entity("doorbellCamera", id => id.startsWith("camera.")),
+    doorbellSeconds: Number.isFinite(number) ? Math.min(120, Math.max(10, Math.round(number))) : 30
+  };
+}
+
+export function asEntity(state, ha) {
+  if (!state?.entity_id || !entityPattern.test(state.entity_id)) return null;
+  const id = state.entity_id;
+  const domain = id.split(".")[0];
+  const a = state.attributes || {};
+  const registry = ha.entities.get(id);
+  const dev = ha.devices.get(registry?.device_id);
+  const measure = Number(state.state);
+  const numeric = state.state !== "" && Number.isFinite(measure) ? measure : null;
+  const current = domain === "weather" && Number.isFinite(a.temperature) ? a.temperature :
+    domain === "climate" && Number.isFinite(a.current_temperature) ? a.current_temperature : null;
+  const setpoint = domain === "climate" && Number.isFinite(a.temperature) ? a.temperature : null;
+  const binary = ["binary_sensor", "event"].includes(domain);
+  const available = !["unavailable", "unknown"].includes(state.state);
+  return {
+    id, domain, name: cleanText(registry?.name || a.friendly_name || id.split(".")[1].replace(/_/g, " ")),
+    area: cleanText(ha.areas.get(registry?.area_id || dev?.area_id)),
+    state: available ? cleanText(state.state, 88) : "",
+    available, numeric,
+    unit: cleanText(a.unit_of_measurement, 15),
+    kind: cleanText(a.device_class, 24),
+    platform: cleanText(registry?.platform, 24),
+    current, setpoint,
+    hvac: cleanText(a.hvac_action, 20),
+    features: Number(a.supported_features) || 0,
+    battery: /aqara.*g4|türklingel|doorbell/i.test(id + " " + (a.friendly_name || "")),
+    autoHeating: domain === "climate" || (domain === "sensor" && numeric !== null && (
+      (a.device_class === "temperature" && !/battery|akku|cpu|disk|airflow/i.test(id + " " + a.friendly_name)) || /bsb.?lan|heizkreis|vorlauf|rücklauf|warmwasser/i.test([id, a.friendly_name, registry?.platform].join(" ")))),
+    controllable: supportedControls.has(domain) && !binary
+  };
+}
+
+export function catalog(ha) {
+  const relevant = /^(camera|climate|light|switch|fan|media_player|sensor|binary_sensor|weather|event)\./;
+  return Array.from(ha.states.values())
+    .filter(state => relevant.test(state.entity_id))
+    .map(state => asEntity(state, ha))
+    .filter(Boolean)
+    .sort((a, b) => a.area.localeCompare(b.area, "de") || a.name.localeCompare(b.name, "de"));
+}
+
+export function cameras(entities, config) {
+  return entities.filter(e => e.domain === "camera" &&
+    (e.id === config.doorbellCamera || (config.cameras.length ? config.cameras.includes(e.id) : (e.features & 2) === 2)));
+}
+
+export function snapshot(ha, config, energy, bell) {
+  const all = catalog(ha);
+  const map = new Map(all.map(e => [e.id, e]));
+  const select = ids => ids.map(id => map.get(id)).filter(Boolean);
+  const heating = config.heating.length ? select(config.heating) : all.filter(e => e.autoHeating)
+    .sort((a, b) => Number(b.available) - Number(a.available) || Number(b.domain === "climate") - Number(a.domain === "climate"));
+  const lights = all.filter(e => e.domain === "light" && e.available && !/segment\s*\d+/i.test(e.name));
+  const favorites = config.favorites.length ? select(config.favorites) : [
+    ...all.filter(e => e.domain === "weather" && e.available).slice(0, 1),
+    ...heating.filter(e => e.available).slice(0, 3),
+    ...lights.slice(0, 4)
+  ];
+  return {
+    title: config.title, status: ha.status, updated: Date.now(),
+    cameras: cameras(all, config), heating, favorites,
+    controls: config.controls.length ? select(config.controls) : lights,
+    controlEnabled: config.controls.length > 0,
+    energy, bell
+  };
+}
+
+export function controlAction(ha, allowedIds, { id, action, value } = {}) {
+  const e = asEntity(ha.states.get(id), ha);
+  if (!ha.ready || !e?.available || !allowedIds.includes(id)) return null;
+  const params = { domain: e.domain, target: { entity_id: id }, service_data: {} };
+  if (["light", "switch", "fan"].includes(e.domain) && ["turn_on", "turn_off"].includes(action)) {
+    if (!["on", "off"].includes(e.state)) return null;
+    return { ...params, service: action };
+  }
+  if (e.domain === "media_player" && action === "play_pause" && (e.features & 1) && (e.features & 16384)) {
+    return { ...params, service: "media_play_pause" };
+  }
+  if (e.domain === "climate" && action === "temperature" && Number.isFinite(value) && e.setpoint !== null && (e.features & 1)) {
+    const a = ha.states.get(id).attributes;
+    const min = a.min_temp ?? 5;
+    const max = a.max_temp ?? 30;
+    if (value >= min && value <= max) return { ...params, service: "set_temperature", service_data: { temperature: value } };
+  }
+  return null;
+}
+
+export function energyIds(config, energySources) {
+  const byType = type => energySources.filter(source => source.type === type);
+  const grid = byType("grid").flatMap(source => (source.flow_from || []).map(flow => flow.stat_energy_from));
+  const gas = byType("gas").map(source => source.stat_energy_from);
+  const group = (ids, manual) => [...new Set((manual ? [manual] : ids).filter(id => typeof id === "string" && statisticPattern.test(id)))];
+  return { electricity: group(grid, config.electricity), gas: group(gas, config.gas) };
+}
+
+const dayKey = (date, zone) => new Intl.DateTimeFormat("sv-SE", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date));
+
+export async function energyData(ha, config, now = new Date(), zone = "Europe/Berlin") {
+  const groups = energyIds(config, ha.energySources);
+  const empty = { electricity: { unit: "kWh", days: [] }, gas: { unit: "", days: [] } };
+  const ids = [...new Set([...groups.electricity, ...groups.gas])];
+  if (!ids.length) return empty;
+  const today = Date.parse(dayKey(now, zone) + "T12:00:00Z");
+  const start = new Date(today - 9 * 86400000);
+  const metadata = await ha.call("recorder/get_statistics_metadata", { statistic_ids: ids }).catch(() => []);
+  const units = new Map(Array.isArray(metadata) ? metadata.map(e => [e.statistic_id, e.unit_of_measurement]) : []);
+  const gasUnit = units.get(groups.gas[0]) || ha.states.get(groups.gas[0])?.attributes?.unit_of_measurement || "m³";
+  const values = await ha.call("recorder/statistics_during_period", {
+    statistic_ids: ids, period: "day", start_time: start.toISOString(),
+    end_time: now.toISOString(), types: ["change"], units: { energy: "kWh", volume: "m³" }
+  });
+  const result = {};
+  for (const [kind, sources] of Object.entries(groups)) {
+    const expected = kind === "electricity" ? "kWh" : gasUnit;
+    const unit = /^(ft³|CCF|MCF|L|m³)$/i.test(expected) ? "m³" : /^(Wh|kWh|MWh|GWh)$/i.test(expected) ? "kWh" : expected;
+    const byId = new Map(sources.map(id => [
+      id, new Map((values?.[id] || []).filter(row => Number.isFinite(row.change) && row.change >= 0)
+        .map(row => [dayKey(row.start, zone), row.change]))
+    ]));
+    const days = sources.length ? Array.from({ length: 7 }, (_, index) => {
+      const key = new Date(today - (6 - index) * 86400000).toISOString().slice(0, 10);
+      const samples = sources.map(id => byId.get(id).get(key));
+      return { label: key.slice(5).split("-").reverse().join("."), value: samples.every(Number.isFinite)
+        ? samples.reduce((sum, val) => sum + val, 0) : null };
+    }) : [];
+    result[kind] = { unit, days };
+  }
+  return result;
+}

@@ -1,0 +1,22 @@
+{
+  "name": "ha-dashboard-q6",
+  "version": "1.1.0",
+  "dependencies": {
+    "ffmpeg-static": "5.3.0"
+  },
+  "devDependencies": {
+    "acorn": "8.15.0",
+    "typescript": "5.9.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test",
+    "start": "node scripts/server.mjs",
+    "demo": "node scripts/server.mjs --demo",
+    "prepare:tizen": "npm run build && node scripts/prepare-tizen.mjs"
+  }
+}

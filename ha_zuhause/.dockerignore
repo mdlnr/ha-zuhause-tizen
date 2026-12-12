@@ -1,0 +1,12 @@
+node_modules
+build
+web/app.js
+test
+dashboard-config.json
+dashboard-config.json.tmp
+*.wgt
+*.p12
+*.pfx
+*.key
+*.pwd
+.env*

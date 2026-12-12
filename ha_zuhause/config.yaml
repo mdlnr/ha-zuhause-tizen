@@ -1,0 +1,26 @@
+name: HA Zuhause
+version: "1.1.0"
+slug: ha_zuhause
+description: Home Assistant dashboard relay for Samsung Tizen televisions
+url: https://github.com/mdlnr/ha-zuhause-tizen
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: manual
+init: false
+homeassistant_api: true
+ports:
+  8766/tcp: 8766
+ports_description:
+  8766/tcp: Dashboard and restricted local setup
+options:
+  relay_host: ""
+  tv_ip: ""
+  setup_ip: ""
+  external_port: 8766
+schema:
+  relay_host: str
+  tv_ip: str
+  setup_ip: str?
+  external_port: port

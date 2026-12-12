@@ -1,0 +1,16 @@
+node_modules/
+**/.buildResult/
+ha_zuhause/web/app.js
+ha_zuhause/build/
+dashboard-config.json
+dashboard-config.json.tmp
+*.wgt
+*.p12
+*.pfx
+*.pem
+*.key
+*.pwd
+profiles.xml
+.env
+.env.*
+.DS_Store

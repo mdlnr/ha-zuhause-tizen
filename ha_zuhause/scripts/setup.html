@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HA Zuhause · Einrichtung</title><link rel="stylesheet" href="/setup.css">
+</head>
+<body>
+  <main>
+    <header><span>HA ZUHAUSE</span><h1>TV-Dashboard einrichten</h1><p>Kopple den Q6 und wähle, welche Daten und Bedienelemente er anzeigt.</p></header>
+    <form id="login" class="panel">
+      <h2>Einrichtung öffnen</h2>
+      <label>Einrichtungscode<input id="login-code" inputmode="numeric" autocomplete="off" type="password" maxlength="24" required></label>
+      <p>Der Code steht im Terminal, in dem das Relay gestartet wurde.</p>
+      <button>Weiter</button>
+    </form>
+    <div id="dashboard" hidden>
+      <div class="statusline"><span id="ha-status"></span><a id="auth" hidden href="#" target="_blank" rel="noopener noreferrer">Home Assistant anmelden</a><button type="button" class="quiet" id="reload">Neu laden</button></div>
+      <form class="panel" id="pair">
+        <h2>Fernseher koppeln</h2>
+        <div class="line"><label>Code vom Fernseher<input id="pair-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+          <button>Koppeln</button></div>
+        <p>Bei jedem Relay-Neustart erhält der Fernseher einen neuen Kopplungscode.</p>
+      </form>
+      <form class="panel" id="config">
+        <h2>Ansichten konfigurieren</h2>
+        <label>Name für die Übersicht<input id="title" maxlength="44"></label>
+        <div id="selectors"></div>
+        <div class="columns">
+          <label>Strom-Statistik<input id="electricity" list="energy-options" placeholder="Automatisch aus HA Energie"></label>
+          <label>Gas-Statistik<input id="gas" list="energy-options" placeholder="Automatisch aus HA Energie"></label>
+          <datalist id="energy-options"></datalist>
+        </div>
+        <h2>Türklingel</h2>
+        <p>Optional. Bei einem neuen Ereignis öffnet der Q6 die gewählte Kamera, wenn das Dashboard geöffnet ist.</p>
+        <div class="columns"><label>Klingelentität<select id="doorbell-entity"></select></label>
+        <label>Kamera bei Klingeln<select id="doorbell-camera"></select></label>
+        <label>Anzeige in Sekunden<input type="number" min="10" max="120" id="seconds"></label></div>
+        <button>Änderungen speichern</button>
+      </form>
+    </div>
+    <p id="message" aria-live="polite"></p>
+  </main>
+  <script src="/setup.js"></script>
+</body>
+</html>

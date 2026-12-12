@@ -1,0 +1,12 @@
+{
+  "title": "Zuhause",
+  "favorites": [],
+  "heating": [],
+  "cameras": [],
+  "controls": [],
+  "electricity": "",
+  "gas": "",
+  "doorbellEntity": "",
+  "doorbellCamera": "",
+  "doorbellSeconds": 30
+}

@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES5",
+    "types": [],
+    "lib": ["ES5", "ES2015.Promise", "DOM"],
+    "strict": true,
+    "outFile": "web/app.js",
+    "noEmitOnError": true
+  },
+  "include": ["src/app.ts"]
+}
