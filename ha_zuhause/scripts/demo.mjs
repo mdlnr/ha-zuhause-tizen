@@ -4,14 +4,26 @@ function e(entity_id, name, state, extra = {}) {
 
 export function demoAssistant() {
   return {
-    status: "demo", ready: true, devices: new Map(), entities: new Map(), areas: new Map(),
+    status: "demo", ready: true, devices: new Map(),
+    areas: new Map([["living","Wohnzimmer"],["office","Büro"],["bed","Schlafzimmer"],["kitchen","Küche"],["outside","Garten"],["entry","Eingang"]]),
+    entities: new Map([
+      ["climate.demo_wohnen","living"], ["light.demo_wohnzimmer","living"], ["camera.demo_wohnzimmer","living"],
+      ["switch.demo_steckdose","living"], ["light.demo_buero","office"], ["climate.demo_schlafen","bed"],
+      ["binary_sensor.demo_window","kitchen"], ["camera.demo_garten","outside"], ["light.demo_terrasse","outside"],
+      ["camera.demo_aqara_g4","entry"]
+    ].map(([id, area_id]) => [id, { area_id }])),
     states: new Map([
-      e("weather.demo", "Wetter", "partlycloudy"),
+      e("weather.demo", "Wetter", "partlycloudy", { temperature: 2 }),
+      e("binary_sensor.demo_window", "Küchenfenster", "off", { device_class: "window" }),
+      e("calendar.demo_mia", "Mia", "off"),
+      e("calendar.demo_ben", "Ben", "off"),
+      e("calendar.demo_all", "Alle", "off"),
       e("light.demo_wohnzimmer", "Wohnzimmer", "on", { brightness: 186 }),
       e("light.demo_flur", "Flur", "off"),
-      e("light.demo_terrasse", "Terrasse", "off"),
+      e("light.demo_buero", "Büro", "on"),
+      e("light.demo_terrasse", "Terrasse", "on"),
       e("switch.demo_steckdose", "Steckdose", "off"),
-      e("climate.demo_wohnen", "Wohnbereich", "heat", { current_temperature: 21.3, temperature: 21.5, hvac_action: "heating", supported_features: 1 }),
+      e("climate.demo_wohnen", "Wohnzimmer", "heat", { current_temperature: 21.5, temperature: 21.5, hvac_action: "heating", supported_features: 1 }),
       e("climate.demo_schlafen", "Schlafzimmer", "heat", { current_temperature: 18.5, temperature: 19, hvac_action: "idle", supported_features: 1 }),
       e("sensor.demo_vorlauf", "Heizkreis Vorlauf", "36.2", { device_class: "temperature", unit_of_measurement: "°C" }),
       e("sensor.demo_aussen", "Außentemperatur", "6.4", { device_class: "temperature", unit_of_measurement: "°C" }),
@@ -39,4 +51,20 @@ export function demoEnergy() {
     electricity: { unit: "kWh", days: days([7.5, 9.2, 8.1, 10.4, null, 8.1, 4.2]) },
     gas: { unit: "m³", days: days([4.3, 5.2, 5.8, 6.1, 5.1, 4.8, 2.4]) }
   };
+}
+
+export const demoConfig = {
+  controls: ["light.demo_wohnzimmer", "light.demo_terrasse", "light.demo_buero", "climate.demo_wohnen", "switch.demo_steckdose"],
+  heating: ["climate.demo_wohnen", "climate.demo_schlafen", "sensor.demo_vorlauf"],
+  calendars: ["calendar.demo_mia", "calendar.demo_all", "calendar.demo_ben"],
+  doorbellCamera: "camera.demo_aqara_g4"
+};
+
+export function demoAgenda(config) {
+  const items = [
+    { time: "10:30", end: "11:30", title: "Schwimmkurs", label: "Mia" },
+    { time: "13:00", end: "14:30", title: "Mittag bei Oma", label: "Alle" },
+    { time: "16:00", end: "17:30", title: "Fußballtraining", label: "Ben" }
+  ];
+  return { status: "ready", items: items.filter((_, i) => config.calendars.includes(demoConfig.calendars[i])) };
 }

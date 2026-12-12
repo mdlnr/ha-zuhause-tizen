@@ -43,9 +43,14 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     const p = await req("/api/pair", {});
     assert.equal((await req("/api/pair/check", {id:p.id})).pending, true);
     const admin = (await req("/admin/login",{code:"224466"})).token;
+    const setup = await req("/admin/config", undefined, admin);
+    assert.ok(setup.catalog.some(e => e.domain === "calendar"));
+    await req("/admin/config", { ...setup.config, homeArea: "bed", calendars: ["calendar.demo_ben"] }, admin);
     await req("/admin/pair",{code:p.code},admin);
     const tv = (await req("/api/pair/check",{id:p.id})).token;
     const initial = await req("/api/state",undefined,tv);
+    assert.equal(initial.homeArea, "bed");
+    assert.deepEqual(initial.agenda.items.map(e => e.label), ["Ben"]);
     assert.equal(initial.cameras.length,3);
     assert.equal(initial.energy.electricity.days.length,7);
     await req("/api/action", {id:"light.demo_flur",action:"turn_on"}, tv, 409);

@@ -20,6 +20,7 @@ export class HomeAssistant {
   nextId = 1;
   pending = new Map();
   eventId = 0;
+  registrySubscriptions = new Set();
   retry = 2000;
   onStateChange = () => {};
 
@@ -134,9 +135,15 @@ export class HomeAssistant {
           else request.reject(new Error(m.error?.code || "ha_command_failed"));
         }
         if (m.type === "event" && m.id === this.eventId) this.receive(m.event?.data);
+        if (m.type === "event" && this.registrySubscriptions.has(m.id)) {
+          clearTimeout(this.registryTimer);
+          this.registryTimer = setTimeout(() => this.refreshRegistries(), 1500);
+        }
       });
       socket.addEventListener("close", () => {
         clearTimeout(timer);
+        clearTimeout(this.registryTimer);
+        this.registrySubscriptions.clear();
         this.socket = undefined;
         this.ready = false;
         this.status = "offline";
@@ -174,22 +181,41 @@ export class HomeAssistant {
     });
   }
 
+  async refreshRegistries() {
+    const socket = this.socket;
+    const generation = this.registryGeneration = (this.registryGeneration || 0) + 1;
+    const list = (name, key, value, previous) => this.call("config/" + name + "_registry/list")
+      .then(rows => new Map(rows.map(row => [row[key], value(row)]))).catch(() => previous);
+    const [areas, entities, devices] = await Promise.all([
+      list("area", "area_id", row => row.name, this.areas),
+      list("entity", "entity_id", row => row, this.entities),
+      list("device", "id", row => row, this.devices)
+    ]);
+    if (socket !== this.socket || generation !== this.registryGeneration) return;
+    this.areas = areas;
+    this.entities = entities;
+    this.devices = devices;
+  }
+
   async bootstrap() {
     const queued = [];
     this.eventQueue = queued;
     this.eventId = this.nextId;
     await this.call("subscribe_events", { event_type: "state_changed" });
-    const [states, areas, entities, devices, energy] = await Promise.all([
+    for (const name of ["area", "entity", "device"]) {
+      const id = this.nextId;
+      this.registrySubscriptions.add(id);
+      this.call("subscribe_events", { event_type: name + "_registry_updated" })
+        .catch(() => this.registrySubscriptions.delete(id));
+    }
+    const [states, energy, settings] = await Promise.all([
       this.call("get_states"),
-      this.call("config/area_registry/list").catch(() => []),
-      this.call("config/entity_registry/list").catch(() => []),
-      this.call("config/device_registry/list").catch(() => []),
-      this.call("energy/get_prefs").catch(() => null)
+      this.call("energy/get_prefs").catch(() => null),
+      this.call("get_config").catch(() => null),
+      this.refreshRegistries()
     ]);
     this.states = new Map(states.map(e => [e.entity_id, e]));
-    this.areas = new Map(areas.map(e => [e.area_id, e.name]));
-    this.entities = new Map(entities.map(e => [e.entity_id, e]));
-    this.devices = new Map(devices.map(e => [e.id, e]));
+    this.zone = settings?.time_zone;
     this.energySources = energy?.energy_sources || [];
     this.eventQueue = undefined;
     for (const data of queued) this.apply(data, false);

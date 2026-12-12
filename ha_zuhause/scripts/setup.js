@@ -10,7 +10,8 @@ const labels = {
   authorization_expired: "HA-Anmeldung abgelaufen", connecting: "Verbindung wird aufgebaut"
 };
 const setupSections = [
-  ["favorites", "Favoriten", "Leer lassen für eine automatische Auswahl.", () => true],
+  ["calendars", "Familienkalender", "Nur ausgewählte Kalender zeigen Termine am TV. Bis zu 12 auswählen. Titel und Kalendername sind für alle im Raum sichtbar.", e => e.domain === "calendar"],
+  ["favorites", "Favoriten", "Leer lassen für eine automatische Auswahl.", e => e.domain !== "calendar"],
   ["heating", "Heizungswerte", "Leer lassen für automatisch erkannte Temperaturen und Heizkreise.", e => ["climate","sensor","binary_sensor"].includes(e.domain)],
   ["cameras", "Kameras", "Leer lassen für automatische Erkennung von Streaming-Kameras.", e => e.domain === "camera"],
   ["controls", "Steuerung erlauben", "Nur die hier ausgewählten Geräte erhalten Tasten für Änderungen am TV.", e => e.controllable]
@@ -111,6 +112,9 @@ function render() {
   $("electricity").value = c.electricity;
   $("gas").value = c.gas;
   $("seconds").value = c.doorbellSeconds;
+  const areas = new Map(model.catalog.filter(e => e.areaId && e.area && (e.domain === "climate" || e.autoHeating && e.kind === "temperature")).map(e => [e.areaId, e.area]));
+  choices("home-area", Array.from(areas, ([id, name]) => ({ id, name })), c.homeArea);
+  $("home-area").firstElementChild.textContent = "Automatisch";
   $("selectors").replaceChildren();
   setupSections.forEach(([key, title, desc, predicate]) => {
     selections[key] = new Set(c[key]);
@@ -158,8 +162,9 @@ $("reload").onclick = () => { if (!configurationDirty) load(); else info("Änder
 $("config").addEventListener("input", () => { configurationDirty = true; });
 $("config").onsubmit = async event => {
   event.preventDefault();
+  if (selections.calendars.size > 12) return info("Bitte höchstens 12 Kalender auswählen.");
   const c = {
-    title: $("title").value,
+    title: $("title").value, homeArea: $("home-area").value,
     electricity: $("electricity").value.trim(), gas: $("gas").value.trim(),
     doorbellEntity: $("doorbell-entity").value, doorbellCamera: $("doorbell-camera").value,
     doorbellSeconds: Number($("seconds").value)

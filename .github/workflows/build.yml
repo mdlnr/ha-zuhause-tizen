@@ -39,6 +39,9 @@ jobs:
           npm run prepare:tizen -- http://192.0.2.10:8766
           grep -F 'http://192.0.2.10:8766' build/tizen/config.xml build/tizen/relay-config.js
           npm run prepare:tizen
+          test -s build/tizen/house.png
+          test -s build/tizen/assets/inter-700.woff2
+          test -s build/tizen/assets/window.svg
           tar -czf ../ha-zuhause-tizen-unsigned.tar.gz -C build/tizen .
       - run: tar --exclude=ha_zuhause/node_modules --exclude=ha_zuhause/build --exclude=ha_zuhause/web/app.js -czf ha-zuhause-local-app-source.tar.gz ha_zuhause
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1,21 +1,21 @@
-:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #10191e; color: #eef4fa; }
+:root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #090a0d; color: #eef4fa; }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { max-width: 965px; padding: 46px 22px 65px; margin: auto; }
 header { margin-bottom: 30px; }
-header span { color: #88e3cb; font-size: .79rem; letter-spacing: .16em; font-weight: 750; }
+header span { color: #d1ff00; font-size: .79rem; letter-spacing: .16em; font-weight: 750; }
 h1 { margin: 10px 0; font-size: clamp(2.2rem, 5vw, 3.4rem); letter-spacing: -.035em; }
 h2 { margin: 0 0 16px; }
 p { line-height: 1.55; color: #bacbd1; }
-.panel { background: #1b2b31; border: 1px solid #354c55; border-radius: 16px; padding: 25px; margin: 0 0 16px; }
+.panel { background: #181a20; border: 1px solid #34363e; border-radius: 16px; padding: 25px; margin: 0 0 16px; }
 label { display: block; font-weight: 650; }
 input, select, button { font: inherit; }
-input, select { display: block; padding: 11px 12px; margin-top: 6px; border: 1px solid #53707b; width: 100%; color: #eff8f5; background: #101d24; border-radius: 8px; }
-button { padding: 11px 15px; border-radius: 8px; background: #91e6cf; color: #15292c; font-weight: 740; border: 1px solid #a2edda; cursor: pointer; }
-:focus-visible { outline: 3px solid #b1ffe7; outline-offset: 3px; }
+input, select { display: block; padding: 11px 12px; margin-top: 6px; border: 1px solid #53707b; width: 100%; color: #eff8f5; background: #101115; border-radius: 8px; }
+button { padding: 11px 15px; border-radius: 8px; background: #d1ff00; color: #090a0d; font-weight: 740; border: 1px solid #a2edda; cursor: pointer; }
+:focus-visible { outline: 3px solid #d1ff00; outline-offset: 3px; }
 button.quiet { background: transparent; color: #b7e5d9; border-color: #42636a; }
-a { color: #a4f5dc; }
+a { color: #d1ff00; }
 .line, .statusline { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
 .statusline { padding: 12px 0 21px; align-items: center; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 14px; margin: 18px 0; }
@@ -25,4 +25,4 @@ legend { font-weight: bold; padding: 0 8px; }
 .choice { display: flex; gap: 10px; align-items: center; padding: 6px; font-size: .95rem; font-weight: 450; overflow-wrap: anywhere; }
 .choice input { width: auto; margin: 0; flex: 0 0 auto; }
 .hint { color: #bbccd1; font-size: .9rem; }
-#message { position: sticky; bottom: 8px; margin: 0; background: #10191e; padding: 7px 0; }
+#message { position: sticky; bottom: 8px; margin: 0; background: #090a0d; padding: 7px 0; }

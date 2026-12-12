@@ -1,4 +1,4 @@
-import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,8 @@ if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.
   throw new Error("Pass a relay origin such as http://homeassistant.local:8766 or http://192.0.2.10:8766.");
 }
 await mkdir(output, { recursive: true });
-for (const name of ["app.js", "index.html", "style.css", "icon.png"]) {
+await cp(join(project, "web", "assets"), join(output, "assets"), { recursive: true });
+for (const name of ["house.png", "app.js", "index.html", "style.css", "icon.png"]) {
   await copyFile(join(project, "web", name), join(output, name));
 }
 const manifest = await readFile(join(project, "web", "config.xml"), "utf8");

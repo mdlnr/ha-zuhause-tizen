@@ -2,6 +2,20 @@
 
 A remote-friendly Home Assistant dashboard for the Samsung Q6FN on Tizen 4.0 and Chromium 56. The TV displays favorites, automatically discovered cameras, heating and room readings, seven-day electricity and gas charts, and explicitly enabled device controls.
 
+## Family dashboard
+
+Select the house with **Right** and **OK** to open **Räume**. Room membership follows the Home Assistant entity area, falling back to the device area. Supported dashboard entries without an assignment appear under **Ohne Bereich**. The house illustration is static. Changing a room in Home Assistant updates the grouping when registry events are available, or on reconnect. Device actions still require individual permission.
+
+Choose **Raum auf der Startseite** in setup to pin the temperature shortcut. If necessary the app adds a temperature from that area to the heating view. The lighting count covers the devices in the controls view. **Fenster** uses window-class binary sensors and shows an unknown state when a contact is unavailable and none are known open. With no window contacts, the shortcut opens favorites. Configure the doorbell camera for direct access from **Haustür**.
+
+Choose up to 12 **Familienkalender** in setup. No calendars are enabled by default. Everyone who can see the screen can read event titles, times and calendar names. Use dedicated shared calendars. The relay requests [calendar events](https://www.home-assistant.io/integrations/calendar/) every minute, uses the Home Assistant time zone when available, and forwards up to 48 ongoing or upcoming events for today. It omits separate description and location fields. Keep the television and HA time zones aligned. The home screen shows three events. Press **OK** for details and additional pages.
+
+## Try the TV interface without connecting to Home Assistant
+
+Inside `ha_zuhause`, run `npm ci --ignore-scripts` followed by `npm run preview`. Open [the local preview](http://127.0.0.1:4173/) and use the arrow keys, Enter and Escape. The preview runs on loopback with fictional data, a fixed Saturday morning clock and simulated controls. Camera playback requires AVPlay on a Samsung TV. For a separate demonstration of pairing and HLS use the relay demo below.
+
+Inter and Tabler assets are bundled in `ha_zuhause/web/assets` with their OFL and MIT licenses. The house artwork was generated for this interface.
+
 ## How entities are chosen
 
 There are no fixed production entity IDs. The relay discovers streaming cameras, temperatures and supported device types from Home Assistant. For energy it uses the configured Home Assistant Energy sources, or a statistic ID you select. The mobile-friendly setup page can override those choices. A lamp, switch, fan, thermostat or media player becomes controllable on the TV only after you enable it in setup.

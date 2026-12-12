@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { HomeAssistant, listen } from "./ha.mjs";
 import { HlsMedia } from "./media.mjs";
 import { asEntity, catalog, cameras, configuration, controlAction, energyData, snapshot } from "./model.mjs";
-import { demoAssistant, demoEnergy } from "./demo.mjs";
+import { fetchAgenda } from "./agenda.mjs";
+import { demoAssistant, demoEnergy, demoAgenda, demoConfig } from "./demo.mjs";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const demo = process.argv.includes("--demo");
@@ -38,7 +39,7 @@ try {
   config = configuration(JSON.parse(await readFile(configFile, "utf8")));
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
-  config = configuration(demo ? { controls: ["light.demo_wohnzimmer", "climate.demo_wohnen", "switch.demo_steckdose"] } : null);
+  config = configuration(demo ? demoConfig : null);
 }
 
 const authorization = [];
@@ -52,6 +53,7 @@ const home = demo ? demoAssistant() : new HomeAssistant(haOrigin, {
     authorization.length = 0;
     console.log("Home Assistant verbunden. " + home.states.size + " Entitäten empfangen.");
     refreshEnergy();
+    refreshAgenda();
   }
 });
 const media = new HlsMedia(port, home);
@@ -60,7 +62,7 @@ async function refreshEnergy() {
   if (energyBusy || !home.ready) return;
   energyBusy = true;
   try {
-    energy = demo ? demoEnergy() : await energyData(home, config, new Date(), zone);
+    energy = demo ? demoEnergy() : await energyData(home, config, new Date(), home.zone || zone);
   } catch {
     energy = null;
   } finally {
@@ -69,7 +71,24 @@ async function refreshEnergy() {
 }
 const energyTimer = setInterval(refreshEnergy, 300000);
 energyTimer.unref();
-if (demo) await refreshEnergy();
+let agenda = null;
+let agendaRequest = 0;
+async function refreshAgenda() {
+  const generation = ++agendaRequest;
+  if (!home.ready || !config.calendars.length) {
+    agenda = { status: "disabled", items: [] };
+    return;
+  }
+  try {
+    const result = demo ? demoAgenda(config) : await fetchAgenda(home, config.calendars, new Date(), home.zone || zone);
+    if (generation === agendaRequest) agenda = result;
+  } catch {
+    if (generation === agendaRequest) agenda = { status: "error", items: [] };
+  }
+}
+const agendaTimer = setInterval(refreshAgenda, 60000);
+agendaTimer.unref();
+if (demo) await Promise.all([refreshEnergy(), refreshAgenda()]);
 
 home.onStateChange = ({ entity_id, old_state, new_state }) => {
   if (entity_id !== config.doorbellEntity || !config.doorbellCamera || !old_state || !new_state) return;
@@ -116,7 +135,7 @@ async function body(req) {
 }
 
 async function staticFile(res, base, name) {
-  const values = { html: "text/html; charset=utf-8", js: "application/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png" };
+  const values = { html: "text/html; charset=utf-8", js: "application/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png", svg: "image/svg+xml", woff2: "font/woff2" };
   const bytes = await readFile(resolve(project, base, name));
   res.writeHead(200, {
     "Content-Type": values[name.split(".").at(-1)], "Cache-Control": "no-store",
@@ -163,7 +182,7 @@ const server = http.createServer(async (req, res) => {
     if (adminSurface && method === "GET" && /^\/(setup|setup\.css|setup\.js)$/.test(path)) {
       return await staticFile(res, "scripts", path === "/setup" ? "setup.html" : path.slice(1));
     }
-    if (local && method === "GET" && /^\/preview\/(|index\.html|style\.css|app\.js|relay-config\.js|icon\.png)$/.test(path)) {
+    if (local && method === "GET" && /^\/preview\/(|index\.html|style\.css|app\.js|relay-config\.js|icon\.png|house\.png|assets\/[a-z0-9-]+\.(svg|woff2))$/.test(path)) {
       return await staticFile(res, "web", path.slice(9) || "index.html");
     }
     if (adminSurface && method === "POST" && path === "/admin/login") {
@@ -189,6 +208,8 @@ const server = http.createServer(async (req, res) => {
           await rename(temporary, configFile);
         }
         config = updated;
+        agenda = null;
+        refreshAgenda();
         bell = null;
         refreshEnergy();
         return json(res, 200, { saved: true });
@@ -218,7 +239,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!same(token, tvKey)) return json(res, 401, { error: "tv_pairing_required" });
 
-    if (method === "GET" && path === "/api/state") return json(res, 200, snapshot(home, config, energy, bell));
+    if (method === "GET" && path === "/api/state") return json(res, 200, snapshot(home, config, energy, bell, agenda));
     if (method === "POST" && path === "/api/action") {
       const action = controlAction(home, config.controls, await body(req));
       if (!action) return json(res, 409, { error: "action_unavailable" });
@@ -250,6 +271,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(energyTimer);
+  clearInterval(agendaTimer);
   server.closeAllConnections();
   server.close();
   await Promise.allSettled([media.stop(), home.stop()]);

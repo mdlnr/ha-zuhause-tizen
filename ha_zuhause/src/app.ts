@@ -1,11 +1,14 @@
 interface Entity {
-  id: string; domain: string; name: string; area: string; state: string; available: boolean;
+  id: string; areaId: string; domain: string; name: string; area: string; state: string; available: boolean;
   numeric: number | null; unit: string; kind: string; current: number | null; setpoint: number | null;
   hvac: string; features: number; battery: boolean;
 }
 
 interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
+interface Appointment { time: string; end: string; title: string; label: string; }
 interface Snapshot {
+  agenda: { items: Appointment[]; status: string } | null;
+  homeArea: string; windows: Entity[]; weather: Entity | null; entrance: string;
   title: string; status: string; cameras: Entity[]; heating: Entity[]; favorites: Entity[]; controls: Entity[];
   energy: { electricity: EnergyGroup; gas: EnergyGroup } | null; controlEnabled: boolean;
   bell: { id: string; cameraId: string; at: number; seconds: number } | null;
@@ -25,14 +28,17 @@ interface Window {
 }
 
 (function () {
-  type Page = "home" | "cameras" | "energy" | "heating" | "devices" | "settings";
-  const pages: { id: Page; label: string; icon: string; subtitle: string }[] = [
-    { id: "home", label: "Übersicht", icon: "⌂", subtitle: "Dein Zuhause auf einen Blick" },
-    { id: "cameras", label: "Kameras", icon: "◉", subtitle: "Livebilder aus Home Assistant" },
-    { id: "energy", label: "Energie", icon: "ϟ", subtitle: "Tagesverbrauch der letzten sieben Tage" },
-    { id: "heating", label: "Heizung", icon: "♨", subtitle: "Räume, Temperaturen und Heizkreise" },
-    { id: "devices", label: "Geräte", icon: "◈", subtitle: "Licht und freigegebene Geräte steuern" },
-    { id: "settings", label: "Verbindung", icon: "⚙", subtitle: "TV und Home Assistant verbinden" }
+  type Page = "home" | "rooms" | "room" | "favorites" | "cameras" | "energy" | "heating" | "devices" | "settings" | "windows" | "agenda";
+  const pages: { id: Page; label: string; icon: string }[] = [
+    { id: "home", label: "Heute", icon: "home" },
+    { id: "rooms", label: "Räume", icon: "apps" },
+    { id: "agenda", label: "Termine", icon: "calendar-event" },
+    { id: "favorites", label: "Favoriten", icon: "heart" },
+    { id: "cameras", label: "Kameras", icon: "video" },
+    { id: "energy", label: "Energie", icon: "bolt" },
+    { id: "heating", label: "Heizung", icon: "temperature" },
+    { id: "devices", label: "Geräte", icon: "bulb" },
+    { id: "settings", label: "Einrichtung", icon: "settings" }
   ];
   const byId = (id: string) => document.getElementById(id) as HTMLElement;
   const content = byId("content");
@@ -98,7 +104,8 @@ interface Window {
   }
   function stateName(e: Entity): string {
     if (!e.available) return "Nicht verfügbar";
-    if (e.domain === "climate" && e.current !== null) return format(e.current) + " °C";
+    if (e.kind === "window") return e.state === "on" ? "Offen" : e.state === "off" ? "Zu" : "Unbekannt";
+    if (e.domain === "climate" && e.current !== null) return format(e.current) + " " + (e.unit || "°C");
     if (e.numeric !== null) return format(e.numeric) + (e.unit ? " " + e.unit : "");
     const states: { [key: string]: string } = {
       on: "An", off: "Aus", heat: "Heizen", cool: "Kühlen", idle: "Bereit", heating: "Heizt",
@@ -134,42 +141,122 @@ interface Window {
     window.clearTimeout(feedbackTimer);
     feedbackTimer = window.setTimeout(function () { byId("feedback").textContent = ""; }, 5500);
   }
-  function navigation(to: Page): void {
+  function icon(name: string): HTMLImageElement {
+    const img = document.createElement("img");
+    img.src = "assets/" + name + ".svg";
+    img.className = "icon";
+    img.alt = "";
+    return img;
+  }
+  let homeReturn = "";
+  let roomId = "";
+  let roomsPage = 0;
+  let roomReturn = "";
+  let detail = -1;
+  byId("brand").onclick = () => navigation(page === "home" ? "rooms" : "home");
+  function navigation(to: Page, target = ""): void {
+    if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
     if (page !== to) pageIndex = 0;
     page = to;
-    render("nav-" + page);
+    render(target || (to === "home" ? homeReturn : ""));
   }
   function nav(): void {
     const root = byId("nav");
-    if (root.childNodes.length) {
-      pages.forEach(info => byId("nav-" + info.id).className = "nav" + (page === info.id ? " current" : ""));
-      return;
+    root.hidden = page === "home" || !token;
+    if (!root.childNodes.length) {
+      pages.forEach(info => {
+        const node = button("nav-" + info.id, "nav", "", () => navigation(info.id, "nav-" + info.id));
+        root.appendChild(add(node, icon(info.icon), el("span", "", info.label)));
+      });
     }
-    pages.forEach(info => {
-      const node = button("nav-" + info.id, "nav" + (page === info.id ? " current" : ""), "", () => navigation(info.id));
-      add(node, el("span", "nav-icon", info.icon), el("span", "", info.label));
-      root.appendChild(node);
+    pages.forEach(info => byId("nav-" + info.id).className = "nav" + (page === info.id ? " current" : ""));
+  }
+  function live(): boolean { return status === "connected" || status === "demo"; }
+  function showWeather(): void {
+    const box = byId("weather");
+    box.textContent = "";
+    const w = state && state.weather;
+    if (!w || !w.available || !live() || w.current === null) return;
+    const symbols: { [key: string]: string } = {
+      sunny: "sun", "clear-night": "moon", cloudy: "cloud", rainy: "cloud-rain", pouring: "cloud-rain",
+      fog: "mist", lightning: "cloud-storm", "lightning-rainy": "cloud-storm", snowy: "cloud-snow",
+      "snowy-rainy": "cloud-snow", windy: "wind", "windy-variant": "wind", partlycloudy: "cloud"
+    };
+    if (w.state === "partlycloudy") box.appendChild(icon("sun"));
+    if (symbols[w.state]) box.appendChild(icon(symbols[w.state]));
+    box.appendChild(el("span", "", format(w.current, 0) + (w.unit === "°F" ? "°F" : "°")));
+  }
+  function roomEntities(): Entity[] {
+    if (!state) return [];
+    const seen: { [id: string]: boolean } = {};
+    return state.heating.concat(state.controls, state.cameras, state.windows || [], state.favorites).filter(e => {
+      if (seen[e.id]) return false;
+      seen[e.id] = true;
+      return true;
     });
+  }
+  function roomFor(e: Entity): string { return e.area && e.areaId || ""; }
+  function roomPage(): void {
+    const all = roomEntities();
+    const ids = all.map(roomFor);
+    const rooms = all.filter((e,i) => ids.indexOf(roomFor(e)) === i)
+      .sort((a,b) => !a.area ? 1 : !b.area ? -1 : a.area.localeCompare(b.area, "de"));
+    if (!rooms.length) return empty(content, "Keine Räume", "In Home Assistant Geräte einem Bereich zuweisen.");
+    const grid = el("div", "tile-grid");
+    subset(rooms, 6).forEach((room,i) => {
+      const items = all.filter(e => roomFor(e) === roomFor(room));
+      const temp = items.filter(e => e.available && (e.current !== null && e.domain === "climate" || e.kind === "temperature"))[0];
+      const lights = items.filter(e => e.domain === "light" && e.state === "on").length;
+      const tile = button("room-" + i, "tile", "", () => {
+        roomsPage = pageIndex;
+        roomReturn = "room-" + i;
+        roomId = roomFor(room);
+        navigation("room");
+      });
+      grid.appendChild(add(tile, el("h3", "", room.area || "Ohne Bereich"),
+        el("div", "reading", temp ? stateName(temp) : items.length + (items.length === 1 ? " Gerät" : " Geräte")),
+        el("small", "", lights ? "Licht an · " + lights : "Raum öffnen")));
+    });
+    content.appendChild(grid);
+    pager(rooms.length, 6);
   }
   function render(focusId = document.activeElement ? document.activeElement.id : ""): void {
     nav();
+    const home = page === "home" && !!token && !!state;
+    shell.className = home ? "home" : "inside";
+    byId("brand-title").textContent = state && state.title || "Zuhause";
+    byId("brand").setAttribute("aria-label", page === "home" ? "Räume öffnen" : "Zur Übersicht");
+    byId("connection").textContent = status === "connected" || status === "demo" && home ? "" : statusLabel(status);
+    showWeather();
+    clock();
+    const title = byId("page-title");
     const meta = pages.filter(item => item.id === page)[0];
-    byId("page-title").textContent = page === "home" && state ? state.title : meta.label;
-    byId("page-subtitle").textContent = meta.subtitle;
-    byId("connection").textContent = statusLabel(status);
-    byId("connectionDot").className = "dot" + (status === "connected" || status === "demo" ? " online" : "");
+    title.textContent = !token ? "Verbindung" : home ? dateLabel() : meta ? meta.label : "";
+    title.className = "";
+    title.className = home && title.scrollWidth > title.clientWidth ? "long" : "";
     content.textContent = "";
-    if (!token && page !== "settings") configure(content, true);
-    else if (page === "settings") configure(content, false);
-    else if (page === "home") overview();
+    if (!token || page === "settings") configure(content, page !== "settings");
+    else if (!state) empty(content, statusLabel(status), "Warte auf Daten aus Home Assistant …");
+    else if (home) overview(state);
     else if (page === "cameras") cameraPage();
     else if (page === "energy") energyPage();
-    else if (page === "heating") entityPage(state ? state.heating : [], "Temperaturen und Heizkreise", true);
-    else entityPage(state ? state.controls : [], "Geräte", true);
+    else if (page === "rooms") roomPage();
+    else if (page === "room") {
+      const items = roomEntities().filter(e => roomFor(e) === roomId);
+      title.textContent = items.length && items[0].area || "Ohne Bereich";
+      entityPage(items, "Im Raum", true);
+    } else if (page === "agenda") agendaPage(state);
+    else if (page === "windows") {
+      title.textContent = "Fenster";
+      entityPage(state.windows || [], "Fensterkontakte", false);
+    } else if (page === "favorites") entityPage(state.favorites, "Deine Auswahl", true);
+    else if (page === "heating") entityPage(state.heating, "Temperaturen und Heizkreise", true);
+    else entityPage(state.controls, "Licht und Geräte", true);
     if (!viewer.hidden) return;
     const target = focusId && document.getElementById(focusId);
-    if (target && !(target as HTMLButtonElement).disabled) target.focus();
-    else (document.querySelector("#content button:not([disabled])") as HTMLElement || byId("nav-" + page)).focus();
+    if (target && target.getClientRects().length && !(target as HTMLButtonElement).disabled) target.focus();
+    else (document.querySelector("#content button:not([disabled])") as HTMLElement ||
+      (!home && token && byId("nav-" + page)) || byId("brand")).focus();
   }
   function empty(root: HTMLElement, title: string, message: string): void {
     root.appendChild(add(el("section", "segment empty"), el("h2", "", title), el("p", "", message)));
@@ -182,29 +269,87 @@ interface Window {
         el("p", "", "Öffne die Einrichtungsseite im Browser, gib den Code aus den Relay-Protokollen ein und bestätige diesen TV-Code."),
         el("p", "setup-url", setupUrl));
       if (pair) add(card, el("div", "hero-code", pair.code));
-      else add(card, el("p", "", "Warte auf das Relay auf dem Mac …"));
+      else add(card, el("p", "", "Warte auf die Verbindung …"));
       if (!focusPair) card.appendChild(button("pair-refresh", "", "Code aktualisieren", () => { pair = null; poll(); }));
       return;
     }
-    add(card, el("h2", "", statusLabel(status)), el("p", "", "Entitäten, Energiequellen, Steuerung und Türklingel lassen sich auf der Einrichtungsseite ändern."),
+    add(card, el("h2", "", statusLabel(status)), el("p", "", "Familienkalender, Räume, Geräte und Türklingel lassen sich auf der Einrichtungsseite ändern."),
       el("p", "setup-url", setupUrl));
     card.appendChild(button("diagnostic", "", "Testbild starten", () => showCamera(null)));
   }
   function heading(title: string, aside = ""): void {
     content.appendChild(add(el("div", "section-head"), el("h2", "", title), el("span", "", aside)));
   }
-  function overview(): void {
-    const hero = el("div", "segment hero");
-    const text = add(el("div"), el("h2", "", "Alles auf einen Blick"),
-      el("p", "", state ? state.cameras.length + " Kameras · " + state.heating.length + " Heizwerte · " + state.controls.length + " Geräte" : "Warte auf Daten aus Home Assistant …"));
-    add(hero, text, button("home-cameras", "", "Kameras öffnen", () => navigation("cameras")));
-    content.appendChild(hero);
-    heading("Favoriten", "In der Einrichtung änderbar");
-    if (!state || !state.favorites.length) return empty(content, "Keine Favoriten", "Sobald Home Assistant verbunden ist, erscheinen hier die ausgewählten Entitäten.");
-    const grid = el("div", "tile-grid");
-    state.favorites.slice(0, 6).forEach(eTile);
-    function eTile(e: Entity): void { grid.appendChild(entityTile(e, false)); }
-    content.appendChild(grid);
+  function eventRow(item: Appointment, i: number): HTMLElement {
+    const row = button("event-" + i, "event", "", () => {
+      detail = i;
+      pageIndex = Math.floor(i / 3);
+      if (page === "home") navigation("agenda", "event-" + i);
+      else render(row.id);
+    });
+    const text = add(el("span", "event-copy"), el("strong", "", item.title), el("span", "", item.label));
+    return add(row, el("span", "event-time" + (item.time.length > 5 ? " day" : ""), item.time),
+      add(el("span", "track"), icon("circle-filled")), text, icon("chevron-right"));
+  }
+  function agendaPage(s: Snapshot): void {
+    const a = s.agenda;
+    if (!live() || !a || !a.items.length) return empty(content, "Keine Termine verfügbar",
+      "Kalender in der Einrichtung auswählen und Verbindung prüfen.");
+    const list = el("div", "schedule");
+    const rows = el("div", "events");
+    subset(a.items, 3).forEach((item, i) => rows.appendChild(eventRow(item, pageIndex * 3 + i)));
+    if (detail < pageIndex * 3 || detail >= Math.min(a.items.length, (pageIndex + 1) * 3)) detail = pageIndex * 3;
+    const item = a.items[detail];
+    content.appendChild(add(list, rows, add(el("article", "details"),
+      el("p", "", dateLabel()), el("strong", "", item.time + (item.end ? " – " + item.end : "")),
+      el("h2", "", item.title), el("p", "", item.label))));
+    pager(a.items.length, 3);
+  }
+  function overview(s: Snapshot): void {
+    const rows = el("div", "events");
+    const a = s.agenda;
+    if (live() && a && a.items.length) {
+      a.items.slice(0, 3).forEach((item,i) => rows.appendChild(eventRow(item, i)));
+      if (a.status === "error") rows.appendChild(el("small", "", "Ein Kalender ist nicht erreichbar."));
+    } else {
+      const message = !live() ? "Verbindung unterbrochen" : a && a.status === "ready" ? "Heute keine weiteren Termine" :
+        a && a.status === "error" ? "Kalender nicht erreichbar" : a ? "Familienkalender einrichten" : "Kalender wird geladen";
+      rows.appendChild(el("h2", "", message));
+      if (!a || a.status !== "ready") rows.appendChild(button("configure", "primary", "Einrichtung", () => navigation("settings")));
+      rows.appendChild(button("open-favorites", "primary", "Favoriten", () => navigation("favorites")));
+    }
+    const house = button("house", "", "", () => navigation("rooms"));
+    house.setAttribute("aria-label", "Räume öffnen");
+    house.appendChild(el("span", "", "Räume öffnen"));
+    const shortcuts = el("div", "shortcuts");
+    function shortcut(id: string, symbol: string, title: string, sub: string, action: () => void, lit = false): void {
+      const tile = button(id, "shortcut" + (lit ? " lit" : ""), "", action);
+      shortcuts.appendChild(add(tile, icon(symbol), add(el("span", "quick-copy"),
+        el("strong", "", title), el("span", "", live() ? sub : "Offline"))));
+    }
+    const lights = s.controls.filter(e => e.domain === "light");
+    const on = lights.filter(e => e.available && e.state === "on").length;
+    shortcut("lights", "bulb", lights.length ? "Licht" : "Geräte",
+      !lights.length ? "Öffnen" : on ? on + " an" : lights.some(e => !e.available) ? "Unbekannt" : "Alle aus",
+      () => navigation("devices"), live() && on > 0);
+    const temperatures = s.heating.filter(e => (!s.homeArea || s.homeArea === e.areaId) && e.available &&
+      (e.domain === "climate" && e.current !== null || e.kind === "temperature" && e.numeric !== null));
+    const roomTemp = temperatures.filter(e => !!e.area)[0] || temperatures[0];
+    shortcut("temp", "temperature", roomTemp ? roomTemp.area || roomTemp.name : "Heizung",
+      roomTemp ? stateName(roomTemp) : "Räume öffnen", () => {
+        if (roomTemp && roomFor(roomTemp)) { roomReturn = ""; roomId = roomFor(roomTemp); navigation("room"); }
+        else navigation("heating");
+      });
+    const windows = s.windows || [];
+    const open = windows.filter(e => e.available && e.state === "on").length;
+    if (windows.length) shortcut("windows", "window", "Fenster",
+      open ? open + " offen" : windows.every(e => e.available && e.state === "off") ? "Alle zu" : "Unbekannt",
+      () => navigation("windows"));
+    else shortcut("favorites", "heart", "Favoriten", "Anzeigen", () => navigation("favorites"));
+    const front = s.cameras.filter(e => e.id === s.entrance)[0];
+    shortcut("camera", "video", front ? "Haustür" : "Kameras", front && front.available ? "Kamera öffnen" : "Übersicht",
+      () => front && front.available && live() ? showCamera(front) : navigation("cameras"));
+    add(content, rows, house, shortcuts);
   }
   function pager(total: number, size: number): void {
     const max = Math.max(0, Math.ceil(total / size) - 1);
@@ -215,7 +360,7 @@ interface Window {
     next.disabled = pageIndex >= max;
     content.appendChild(add(el("div", "pager"), el("span", "", "Seite " + (pageIndex + 1) + " von " + (max + 1)), back, next));
   }
-  function subset(items: Entity[], size: number): Entity[] {
+  function subset<T>(items: T[], size: number): T[] {
     pageIndex = Math.min(Math.max(0, pageIndex), Math.max(0, Math.ceil(items.length / size) - 1));
     return items.slice(pageIndex * size, (pageIndex + 1) * size);
   }
@@ -227,10 +372,10 @@ interface Window {
     const grid = el("div", "tile-grid");
     subset(cameras, 6).forEach(e => {
       const tile = button("cam-" + e.id, "tile camera-tile tappable", "", () => {
-        if (e.available) showCamera(e);
+        if (live() && e.available) showCamera(e);
         else feed("Diese Kamera meldet sich derzeit nicht.");
       });
-      add(tile, el("span", "cam-icon", "◉"), el("h3", "", e.name), el("p", "", e.area || "Home Assistant"),
+      add(tile, icon("video"), el("h3", "", e.name), el("p", "", e.area || "Home Assistant"),
         el("strong", "", !e.available ? "Nicht verfügbar" : e.battery ? "Startet bei Auswahl" : "Live öffnen"));
       grid.appendChild(tile);
     });
@@ -238,6 +383,11 @@ interface Window {
     pager(cameras.length, 6);
   }
   function entityTile(e: Entity, interactive: boolean): HTMLElement {
+    if (e.domain === "camera" && state && state.cameras.some(c => c.id === e.id)) {
+      return add(button("room-camera-" + e.id, "tile", "", () => {
+        if (live() && e.available) showCamera(e); else feed("Kamera nicht erreichbar");
+      }), el("h3", "", e.name), el("div", "reading", e.available ? "Kamera öffnen" : "Nicht verfügbar"));
+    }
     const tile = el("article", "tile");
     const temperature = e.current !== null ? e.current : e.setpoint;
     const second = e.domain === "weather" && temperature !== null ? format(temperature) + " °C" :
@@ -263,7 +413,7 @@ interface Window {
     return tile;
   }
   function entityPage(items: Entity[], label: string, interactive: boolean): void {
-    heading(label, items.length + " Entitäten");
+    heading(label, items.length + (items.length === 1 ? " Eintrag" : " Einträge"));
     if (!items.length) return empty(content, "Noch keine passenden Entitäten", "Passende Entitäten erscheinen automatisch. Eigene Auswahl und Steuerung sind in der Einrichtung möglich.");
     const grid = el("div", "tile-grid");
     subset(items, 6).forEach(e => grid.appendChild(entityTile(e, interactive)));
@@ -421,6 +571,7 @@ interface Window {
     if (connecting || document.hidden) return;
     connecting = true;
     const task = token ? req("GET", "/api/state").then((next: Snapshot) => {
+      const first = !state;
       status = next.status;
       state = next;
       if (!knownBell) { knownBell = true; seenBell = next.bell ? next.bell.id : ""; }
@@ -431,17 +582,24 @@ interface Window {
         if (e && Date.now() - bell.at < 20000 && viewer.hidden) showCamera(e, bell.seconds);
       }
       const changed = JSON.stringify(next, (key, value) => key === "updated" ? undefined : value);
-      if (changed !== snapshotKey) { snapshotKey = changed; render(); }
+      if (changed !== snapshotKey) { snapshotKey = changed; render(first ? "" : undefined); }
     }, (code: number) => {
-      if (code === 401) { storeKey(""); state = null; pair = null; status = "pairing"; snapshotKey = ""; }
-      else status = "offline";
+      if (code === 401) {
+        if (!viewer.hidden) closeViewer(false);
+        storeKey("");
+        state = null;
+        pair = null;
+        status = "pairing";
+        page = "home";
+      } else status = "offline";
+      snapshotKey = "";
       render();
     }) : (pair ? req("POST", "/api/pair/check", { id: pair.id }) : req("POST", "/api/pair", {})).then(result => {
       if (result.token) {
         storeKey(result.token);
         pair = null;
         status = "connecting";
-        render("nav-home");
+        render();
       } else if (result.code) {
         pair = result;
         status = "pairing";
@@ -452,7 +610,11 @@ interface Window {
       status = "offline";
       render();
     });
-    task.then(() => {
+    task.catch(() => {
+      snapshotKey = "";
+      status = "offline";
+      feed("Daten konnten nicht geladen werden.");
+    }).then(() => {
       connecting = false;
       networkRetry = status === "offline" ? Math.min(networkRetry + 1, 4) : 0;
       window.clearTimeout(pollTimer);
@@ -462,9 +624,30 @@ interface Window {
   let pollTimer = 0;
   function move(key: number): void {
     const root = viewer.hidden ? shell : viewer;
-    const buttons = Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[];
+    const buttons = (Array.prototype.slice.call(root.querySelectorAll("button:not([disabled])")) as HTMLButtonElement[])
+      .filter(b => b.getClientRects().length > 0);
     const focus = document.activeElement as HTMLButtonElement;
     if (buttons.indexOf(focus) < 0) { if (buttons[0]) buttons[0].focus(); return; }
+    if (focus.classList.contains("nav") && (key === 37 || key === 39)) {
+      const adjacent = key === 37 ? focus.previousElementSibling : focus.nextElementSibling;
+      if (adjacent) (adjacent as HTMLElement).focus();
+      return;
+    }
+    if (page === "home" && viewer.hidden && state) {
+      const jump = (id: string) => { const b = byId(id); if (b) b.focus(); };
+      if (focus.id === "brand" && key === 40) { (content.querySelector("button") as HTMLElement).focus(); return; }
+      if (focus.id === "house") {
+        if (key === 40) jump("camera");
+        else if (key === 37) (content.querySelector("button") as HTMLElement).focus();
+        else if (key === 38) jump("brand");
+        return;
+      }
+      if (focus.classList.contains("shortcut") && key === 38 && focus.id !== "lights" && focus.id !== "temp") {
+        jump("house"); return;
+      }
+      if (focus.classList.contains("event") && key === 40 && !focus.nextElementSibling) { jump("lights"); return; }
+      if (focus.classList.contains("event") && key === 39) { jump("house"); return; }
+    }
     const a = focus.getBoundingClientRect();
     const x = a.left + a.width / 2, y = a.top + a.height / 2;
     const horizontal = key === 37 || key === 39;
@@ -491,7 +674,12 @@ interface Window {
       event.preventDefault();
       if (!viewer.hidden) {
         if (full) toggleFull(); else closeViewer();
-      } else if (page !== "home") navigation("home");
+      } else if (page === "room" && roomReturn) {
+        page = "rooms";
+        pageIndex = roomsPage;
+        render(roomReturn);
+      }
+      else if (page !== "home") navigation("home");
       else if (window.tizen) window.tizen.application.getCurrentApplication().exit();
     }
   });
@@ -500,13 +688,27 @@ interface Window {
     if (!document.hidden) { window.clearTimeout(pollTimer); poll(); }
   });
 
-  function clock(): void {
-    const now = new Date();
-    byId("clock").textContent = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-    byId("date").textContent = now.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  function currentTime(): Date {
+    return status === "demo" ? new Date(2026, 11, 12, 9, 24) : new Date();
   }
+  function dateLabel(): string {
+    return currentTime().toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+  }
+  function clock(): void {
+    byId("clock").textContent = currentTime().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    if (page === "home" && state) byId("page-title").textContent = dateLabel();
+  }
+  function resize(): void {
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    document.body.style.transform = "scale(" + scale + ")";
+    document.body.style.left = (window.innerWidth - 1920 * scale) / 2 + "px";
+    document.body.style.top = (window.innerHeight - 1080 * scale) / 2 + "px";
+  }
+  window.addEventListener("resize", resize);
+  if (/^https?:/.test(window.location.protocol)) document.documentElement.className = "preview";
+  resize();
   clock();
   window.setInterval(clock, 10000);
-  render("nav-home");
+  render();
   poll();
 }());

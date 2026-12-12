@@ -10,16 +10,17 @@
 <body>
   <object id="avplay" type="application/avplayer" aria-hidden="true"></object>
   <div id="shell">
-    <aside class="rail">
-      <div class="brand"><span class="mark" aria-hidden="true"><i></i></span><div><strong>HA Zuhause</strong><small>Home Assistant</small></div></div>
-      <nav id="nav" aria-label="Ansichten"></nav>
-      <div class="rail-foot"><span id="connectionDot" class="dot"></span><span id="connection" role="status">Verbindung …</span></div>
-    </aside>
+    <header>
+      <button id="brand" aria-label="Menü öffnen"><img class="icon" src="assets/home.svg" alt=""><span id="brand-title">Zuhause</span></button>
+      <span id="connection" role="status"></span>
+      <div id="weather"></div><strong id="clock"></strong>
+    </header>
     <main>
-      <header class="top"><div><h1 id="page-title">Übersicht</h1><p id="page-subtitle"></p></div><div class="clock"><strong id="clock"></strong><small id="date"></small></div></header>
+      <h1 id="page-title"></h1>
       <section id="content" aria-labelledby="page-title"></section>
-      <footer><span id="feedback" aria-live="polite"></span><span><b>Pfeile</b> Auswählen &nbsp; <b>OK</b> Öffnen &nbsp; <b>Zurück</b></span></footer>
     </main>
+    <nav id="nav" aria-label="Ansichten"></nav>
+    <div id="feedback" aria-live="polite"></div>
   </div>
   <section id="viewer" hidden aria-label="Kamerawiedergabe">
     <div id="video" aria-hidden="true"></div>

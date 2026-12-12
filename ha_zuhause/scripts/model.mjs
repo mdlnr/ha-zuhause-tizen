@@ -19,7 +19,9 @@ export function configuration(input) {
   return {
     ...emptyConfig,
     title: cleanText(input.title, 44) || emptyConfig.title,
-    favorites: ids("favorites"),
+    homeArea: cleanText(input.homeArea, 100),
+    calendars: ids("calendars", id => id.startsWith("calendar.")).slice(0, 12),
+    favorites: ids("favorites", id => !id.startsWith("calendar.")),
     heating: ids("heating"),
     cameras: ids("cameras", id => id.startsWith("camera.")),
     controls: ids("controls", id => supportedControls.has(id.split(".")[0])),
@@ -47,10 +49,11 @@ export function asEntity(state, ha) {
   const available = !["unavailable", "unknown"].includes(state.state);
   return {
     id, domain, name: cleanText(registry?.name || a.friendly_name || id.split(".")[1].replace(/_/g, " ")),
+    areaId: cleanText(registry?.area_id || dev?.area_id),
     area: cleanText(ha.areas.get(registry?.area_id || dev?.area_id)),
     state: available ? cleanText(state.state, 88) : "",
     available, numeric,
-    unit: cleanText(a.unit_of_measurement, 15),
+    unit: cleanText(a.unit_of_measurement || a.temperature_unit, 15),
     kind: cleanText(a.device_class, 24),
     platform: cleanText(registry?.platform, 24),
     current, setpoint,
@@ -64,7 +67,7 @@ export function asEntity(state, ha) {
 }
 
 export function catalog(ha) {
-  const relevant = /^(camera|climate|light|switch|fan|media_player|sensor|binary_sensor|weather|event)\./;
+  const relevant = /^(camera|climate|light|switch|fan|media_player|sensor|binary_sensor|weather|event|calendar)\./;
   return Array.from(ha.states.values())
     .filter(state => relevant.test(state.entity_id))
     .map(state => asEntity(state, ha))
@@ -77,12 +80,19 @@ export function cameras(entities, config) {
     (e.id === config.doorbellCamera || (config.cameras.length ? config.cameras.includes(e.id) : (e.features & 2) === 2)));
 }
 
-export function snapshot(ha, config, energy, bell) {
-  const all = catalog(ha);
+export function snapshot(ha, config, energy, bell, agenda = null) {
+  const all = catalog(ha).filter(e => e.domain !== "calendar");
   const map = new Map(all.map(e => [e.id, e]));
   const select = ids => ids.map(id => map.get(id)).filter(Boolean);
   const heating = config.heating.length ? select(config.heating) : all.filter(e => e.autoHeating)
     .sort((a, b) => Number(b.available) - Number(a.available) || Number(b.domain === "climate") - Number(a.domain === "climate"));
+  // Keep the selected room usable with an existing heating-only selection.
+  const roomTemperature = e => e.available && e.areaId === config.homeArea &&
+    (e.domain === "climate" && e.current !== null || e.kind === "temperature" && e.numeric !== null);
+  if (config.homeArea && !heating.some(roomTemperature)) {
+    const extra = all.find(e => e.autoHeating && roomTemperature(e));
+    if (extra) heating.push(extra);
+  }
   const lights = all.filter(e => e.domain === "light" && e.available && !/segment\s*\d+/i.test(e.name));
   const favorites = config.favorites.length ? select(config.favorites) : [
     ...all.filter(e => e.domain === "weather" && e.available).slice(0, 1),
@@ -94,6 +104,10 @@ export function snapshot(ha, config, energy, bell) {
     cameras: cameras(all, config), heating, favorites,
     controls: config.controls.length ? select(config.controls) : lights,
     controlEnabled: config.controls.length > 0,
+    homeArea: config.homeArea,
+    weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather" && e.available) || null,
+    windows: all.filter(e => e.domain === "binary_sensor" && e.kind === "window"),
+    entrance: config.doorbellCamera, agenda: ha.ready ? agenda : null,
     energy, bell
   };
 }
