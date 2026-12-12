@@ -19,7 +19,7 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
   try {
     let ready = false;
     for (let i=0; i<30; i++) {
-      if ((await fetch(local+"/api/health").catch(()=>null))?.ok) { ready=true; break; }
+      if ((await fetch(local+"/api/health", {signal: AbortSignal.timeout(750)}).catch(()=>null))?.ok) { ready=true; break; }
       await pause(100);
     }
     assert.ok(ready);
@@ -28,7 +28,8 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
         method: payload === undefined ? "GET" : "POST",
         headers: {...(payload === undefined ? {} : {"Content-Type":"application/json"}),
           ...(token ? {Authorization:"Bearer " + token} : {})},
-        body: payload === undefined ? undefined : JSON.stringify(payload)
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+        signal: AbortSignal.timeout(path === "/api/stream" ? 35000 : 5000)
       });
       assert.equal(r.status, status);
       return r.json();
@@ -59,7 +60,11 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     assert.equal((await fetch(local+path)).status,401);
   } finally {
     child.kill("SIGTERM");
-    await done;
+    const exited = await Promise.race([done.then(() => true), pause(4000, false, {ref:false})]);
+    if (!exited) {
+      child.kill("SIGKILL");
+      await done;
+    }
     await rm(directory,{force:true,recursive:true});
   }
 });

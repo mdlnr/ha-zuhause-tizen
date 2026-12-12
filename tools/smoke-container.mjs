@@ -12,30 +12,37 @@ for (let i = 0; i < 30; i++) {
   await pause(250);
 }
 assert.ok(ready, "Relay did not start");
-async function api(path, payload, token) {
+async function api(path, payload, token, expected = 200) {
   const response = await fetch(base + path, {
     method: payload === undefined ? "GET" : "POST",
     headers: {
       ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: "Bearer " + token } : {})
     },
-    body: payload === undefined ? undefined : JSON.stringify(payload)
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+    signal: AbortSignal.timeout(path === "/api/stream" ? 35000 : 10000)
   });
-  assert.equal(response.status, 200, path);
+  assert.equal(response.status, expected, path);
   return response.json();
 }
 
 assert.equal((await api("/api/health")).demo, true);
+await api("/api/state", undefined, "", 401);
 const admin = (await api("/admin/login", { code: process.env.Q6_SETUP_CODE })).token;
 const pair = await api("/api/pair", {});
 await api("/admin/pair", { code: pair.code }, admin);
 const tv = (await api("/api/pair/check", { id: pair.id })).token;
 const data = await api("/api/state", undefined, tv);
 assert.equal(data.cameras.length, 3);
+assert.equal(data.energy.electricity.days.length, 7);
+await api("/api/action", { id: "light.demo_flur", action: "turn_on" }, tv, 409);
+await api("/api/action", { id: "light.demo_wohnzimmer", action: "turn_off" }, tv);
+const changed = await api("/api/state", undefined, tv);
+assert.equal(changed.controls.find(e => e.id === "light.demo_wohnzimmer").state, "off");
 
 const stream = await api("/api/stream", { entity: "pattern", requestId: "containersmoke" }, tv);
 try {
-  const playlist = await (await fetch(base + stream.path)).text();
+  const playlist = await (await fetch(base + stream.path, { signal: AbortSignal.timeout(10000) })).text();
   assert.match(playlist, /^#EXTM3U\n#EXT-X-VERSION:3\n/);
   execFileSync("/usr/bin/ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", base + stream.path,
     "-frames:v", "25", "-f", "null", "-"], { timeout: 20000 });

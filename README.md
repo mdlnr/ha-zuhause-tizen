@@ -20,7 +20,7 @@ The Home Assistant App contains the relay and FFmpeg. It uses Supervisor's inter
    - `external_port` is `8766` by default. Change it only if you also change the mapped port under Network.
 3. Start the App and read the generated setup code in its log. Open `http://<relay_host>:<external_port>/setup` from the configured setup device, enter the setup code, and approve the pairing code displayed by the TV. Any previous HA OAuth authorization from the Mac run is unnecessary in Supervisor mode.
 
-The local Apps install builds from the included Dockerfile. The separate image artifacts from Actions are available for inspection or `docker load`. This workflow does not publish to a container registry. Supervisor's Core API proxy provides admin-level access, so run the App on a trusted HA host. The dashboard routes only permit the client IPs configured above and only implement specific device actions. Keep the port on a trusted LAN. After initial setup you can clear `setup_ip` to disable the administration page, but a relay restart requires pairing again so re-enable setup when you need to pair.
+The local Apps install builds from the included Dockerfile. The separate image artifacts from Actions are available for inspection or `docker load`. This workflow does not publish to a container registry. Supervisor's Core API proxy provides admin-level access, so run the App on a trusted HA host. The dashboard routes only permit the client IPs configured above and only implement specific device actions. Keep the port on a trusted LAN. The setup address is required whenever the TV needs to pair, including after an App restart.
 
 ## Build and sign the Tizen app
 
@@ -58,6 +58,6 @@ npm test
 Q6_NETWORK_TEST=1 npm test
 ```
 
-Actions runs tests, prepares the unsigned Tizen payload, and builds and smoke-tests Home Assistant App images on GitHub's native amd64 and aarch64 Linux runners. The container smoke test pairs a demo TV and decodes a short on-demand HLS stream. No Samsung certificate or Home Assistant token is required in Actions.
+Actions runs unit tests and prepares the unsigned Tizen payload, then builds and smoke-tests Home Assistant App images on GitHub's native amd64 and aarch64 Linux runners. The container smoke test pairs a demo TV, checks device permissions and decodes a short on-demand HLS stream with the FFmpeg shipped in the App. No Samsung certificate or Home Assistant token is required in Actions.
 
 [Home Assistant Apps and Supervisor authentication](https://contributors.home-assistant.io/apps/guides/communication/) · [Local Apps](https://developers.home-assistant.io/docs/apps/tutorial/) · [Samsung TV CLI](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html)
