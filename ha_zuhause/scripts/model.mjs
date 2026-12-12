@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 const entityPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const statisticPattern = /^[a-z0-9_]+[.:][a-z0-9_]+$/;
 const cleanText = (value, limit = 100) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -85,7 +87,29 @@ export function registeredRooms(ha) {
     .sort((a,b) => a.area.localeCompare(b.area, "de"));
 }
 
-export function snapshot(ha, config, energy, bell, agenda = null) {
+// Do not forward registry records or arbitrary entity attributes to the TV.
+// Only send extra readings for unassigned entities while the directory is open.
+function deviceInventory(ha, items) {
+  const devices = new Map();
+  for (const [key, device] of ha.devices) {
+    devices.set(key, {
+      key: createHash("sha256").update(key).digest("hex").slice(0, 16),
+      name: cleanText(device.name_by_user) || cleanText(device.name) || cleanText(device.model) || "Unbenanntes Gerät",
+      area: cleanText(ha.areas.get(device.area_id)), ids: [], disabled: !!device.disabled_by
+    });
+  }
+  const standalone = [];
+  for (const item of items) {
+    const device = devices.get(ha.entities.get(item.id)?.device_id);
+    if (device) device.ids.push(item.id);
+    else standalone.push(item.id);
+  }
+  const sorted = [...devices.values()].sort((a,b) => Number(!a.area) - Number(!b.area) ||
+    a.area.localeCompare(b.area, "de") || a.name.localeCompare(b.name, "de", { numeric:true }));
+  return { devices: sorted, standalone };
+}
+
+export function snapshot(ha, config, energy, bell, agenda = null, includeDevices = false) {
   const all = catalog(ha).filter(e => e.domain !== "calendar");
   const map = new Map(all.map(e => [e.id, e]));
   const select = ids => ids.map(id => map.get(id)).filter(Boolean);
@@ -98,7 +122,8 @@ export function snapshot(ha, config, energy, bell, agenda = null) {
     const extra = all.find(e => e.autoHeating && roomTemperature(e));
     if (extra) heating.push(extra);
   }
-  const lights = all.filter(e => e.domain === "light" && e.available && !/segment\s*\d+/i.test(e.name));
+  const allLights = all.filter(e => e.domain === "light");
+  const lights = allLights.filter(e => e.available && !/segment\s*\d+/i.test(e.name));
   const favorites = config.favorites.length ? select(config.favorites) : [
     ...all.filter(e => e.domain === "weather" && e.available).slice(0, 1),
     ...heating.filter(e => e.available).slice(0, 3),
@@ -110,16 +135,20 @@ export function snapshot(ha, config, energy, bell, agenda = null) {
   const visibleCameras = cameras(all, config);
   const windows = all.filter(e => e.domain === "binary_sensor" && e.kind === "window");
   const shown = new Set([...heating, ...favorites, ...controls, ...visibleCameras, ...windows].map(e => e.id));
-  const roomReadings = all.filter(e => e.areaId && !shown.has(e.id) && (
+  const readings = all.filter(e => !shown.has(e.id) && (
     supportedControls.has(e.domain) ||
     (e.domain === "sensor" && ["temperature", "humidity", "illuminance", "power", "carbon_dioxide"].includes(e.kind)) ||
     (e.domain === "binary_sensor" && ["door", "opening", "moisture", "motion", "occupancy"].includes(e.kind))
   ));
+  const roomReadings = includeDevices ? readings : readings.filter(e => e.areaId);
+  const inventory = includeDevices ? deviceInventory(ha, [...all.filter(e => shown.has(e.id)), ...readings]) : undefined;
   return {
-    areas: registeredRooms(ha), roomReadings,
+    areas: registeredRooms(ha), roomReadings, inventory,
     title: config.title, status: ha.status, updated: Date.now(),
     cameras: visibleCameras, heating, favorites,
     controls,
+    lightSummary: { count: allLights.length, on: allLights.filter(e => e.state === "on").length,
+      unavailable: allLights.some(e => !e.available) },
     controlEnabled: config.controls.length > 0,
     homeArea: config.homeArea,
     weather: favorites.find(e => e.domain === "weather") || all.find(e => e.domain === "weather" && e.available) || null,

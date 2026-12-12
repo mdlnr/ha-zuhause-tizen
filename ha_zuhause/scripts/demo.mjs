@@ -3,7 +3,7 @@ function e(entity_id, name, state, extra = {}) {
 }
 
 export function demoAssistant() {
-  return {
+  const home = {
     status: "demo", ready: true, devices: new Map(),
     areas: new Map([["living","Wohnzimmer"],["office","Büro"],["bed","Schlafzimmer"],["kitchen","Küche"],["outside","Garten"],["entry","Eingang"]]),
     entities: new Map([
@@ -43,6 +43,12 @@ export function demoAssistant() {
     },
     stop: async () => {}
   };
+  for (const [id, entry] of home.entities) {
+    entry.device_id = "device_" + id;
+    home.devices.set(entry.device_id, { name: home.states.get(id).attributes.friendly_name, area_id: entry.area_id });
+  }
+  home.devices.set("hub", { name: "Zentrale" });
+  return home;
 }
 
 export function demoEnergy() {

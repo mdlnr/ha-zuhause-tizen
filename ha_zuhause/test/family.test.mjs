@@ -124,3 +124,25 @@ test("four-week calendar spans the year boundary and handles exclusive multi-day
     ["2027-01-08","2027-01-08","Last night"]
   ]);
 });
+
+test("the paired directory lists every registry device without widening the control list", () => {
+  const ha = demoAssistant();
+  const config = configuration({ controls:["light.demo_wohnzimmer"], cameras:["camera.demo_garten"] });
+  ha.devices.set("private-key", { name_by_user:"Lamp", name:"Factory name", serial_number:"private serial" });
+  ha.devices.set("private-other", { model:"Old bridge", disabled_by:"user" });
+  ha.entities.set("light.demo_buero",{device_id:"private-key"});
+  ha.entities.set("switch.demo_steckdose",{device_id:"private-key"});
+  ha.states.set("sensor.note",{entity_id:"sensor.note", state:"private message"});
+  ha.entities.set("sensor.note",{device_id:"private-key"});
+  const data = snapshot(ha, config, null, null, null, true);
+  const { devices, standalone } = data.inventory;
+  assert.equal(devices.length, ha.devices.size);
+  assert.equal(new Set(devices.map(d => d.key)).size, devices.length);
+  assert.deepEqual(devices.find(d => d.name === "Lamp").ids.sort(), ["light.demo_buero","switch.demo_steckdose"]);
+  assert.ok(devices.some(d => d.name === "Old bridge" && d.disabled && !d.ids.length));
+  assert.ok(standalone.includes("light.demo_flur"));
+  assert.equal(data.lightSummary.count,4);
+  assert.equal(data.controls.length,1);
+  assert.equal(controlAction(ha, config.controls, { id:"light.demo_buero", action:"turn_off" }), null);
+  assert.doesNotMatch(JSON.stringify(data), /private|Factory name|sensor.note|camera.demo_wohnzimmer/);
+});

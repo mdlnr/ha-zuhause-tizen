@@ -7,9 +7,12 @@ interface Entity {
 interface EnergyGroup { unit: string; days: { label: string; value: number | null }[]; }
 interface Area { areaId: string; area: string; }
 interface Appointment { day?: string; through?: string; time: string; end: string; title: string; label: string; }
+interface Device { key: string; name: string; area: string; ids: string[]; disabled: boolean; }
 interface Snapshot {
+  inventory?: { devices: Device[]; standalone: string[] };
   areas?: Area[]; roomReadings?: Entity[];
   agenda: { day?: string; days?: number; items: Appointment[]; status: string } | null;
+  lightSummary?: { count: number; on: number; unavailable: boolean };
   homeArea: string; windows: Entity[]; weather: Entity | null; entrance: string;
   title: string; status: string; cameras: Entity[]; heating: Entity[]; favorites: Entity[]; controls: Entity[];
   energy: { electricity: EnergyGroup; gas: EnergyGroup } | null; controlEnabled: boolean;
@@ -161,11 +164,22 @@ interface Window {
   let roomReturn = "";
   let detail = 0;
   let selectedDay = "";
+  let deviceFilter = "all";
+  let deviceKey = "";
+  let devicePage = 0;
+  let deviceReturn = "";
   byId("brand").onclick = () => navigation(page === "home" ? "rooms" : "home");
   function navigation(to: Page, target = ""): void {
     if (page === "home" && to !== "home") homeReturn = document.activeElement ? document.activeElement.id : "";
     if (page !== to) pageIndex = 0;
+    if (to === "devices") {
+      deviceFilter = target === "lights" ? "lights" : "all";
+      deviceKey = "";
+      pageIndex = 0;
+      if (target === "lights") target = "";
+    }
     page = to;
+    if (to === "devices") poll();
     render(target || (to === "home" ? homeReturn : ""));
   }
   function launcher(): void {
@@ -174,12 +188,9 @@ interface Window {
     if (bar.childNodes.length || bar.hidden) return;
     const entries: HubPage[] = ["agenda", "rooms", "cameras", "energy"];
     entries.forEach(id => {
-      const label = pages.filter(p => p.id === id)[0].label;
+      const entry = pages.filter(p => p.id === id)[0];
       const b = button("launch-" + id, "mini", "", () => navigation(id));
-      const image = document.createElement("img");
-      image.src = "hub/" + id + ".jpg";
-      image.alt = "";
-      bar.appendChild(add(b, image, el("span","",label)));
+      bar.appendChild(add(b, icon(entry.icon), el("span", "", entry.label)));
     });
   }
   function nav(): void {
@@ -280,7 +291,7 @@ interface Window {
       entityPage(state.windows || [], "Fensterkontakte", false);
     } else if (page === "favorites") entityPage(state.favorites, "Deine Auswahl", true);
     else if (page === "heating") entityPage(state.heating, "Temperaturen und Heizkreise", true);
-    else entityPage(state.controls, "Licht und Geräte", true);
+    else devicesPage(state);
     if (!viewer.hidden) return;
     const target = focusId && document.getElementById(focusId);
     if (target && target.getClientRects().length && !(target as HTMLButtonElement).disabled) target.focus();
@@ -328,15 +339,27 @@ interface Window {
       detail = state && state.agenda ? dayEvents(state.agenda.items, today, day).indexOf(item) : 0;
       navigation("agenda", "day-" + day);
     });
-    let label = item.label;
+    const when = el("span", "event-time" + (item.time.length > 5 ? " day" : ""), item.time);
     if (day !== today) {
       const prefix = day === offsetDay(today,1) ? "Morgen" :
         calendarDate(day).toLocaleDateString("de-DE", {weekday:"short",day:"2-digit",month:"2-digit"});
-      label = prefix + " · " + label;
+      when.appendChild(el("small", "", prefix));
     }
-    const text = add(el("span", "event-copy"), el("strong", "", item.title), el("span", "", label));
-    return add(row, el("span", "event-time" + (item.time.length > 5 ? " day" : ""), item.time),
-      add(el("span", "track"), icon("circle-filled")), text, icon("chevron-right"));
+    const text = add(el("span", "event-copy"), el("strong", "", item.title), el("span", "", item.label));
+    return add(row, when, el("span", "track"), text, icon("chevron-right"));
+  }
+  function fitAgenda(): void {
+    // Measure with the actual TV font. Keep large type for short titles.
+    const copies = content.querySelectorAll(".timeline .event-copy");
+    for (let i = 0; i < copies.length; i++) {
+      const copy = copies[i] as HTMLElement;
+      let size = 49;
+      copy.style.fontSize = size + "px";
+      while (copy.scrollHeight > 155 && size > 16) {
+        size -= 3;
+        copy.style.fontSize = size + "px";
+      }
+    }
   }
   function agendaPage(s: Snapshot): void {
     const a = s.agenda;
@@ -391,7 +414,14 @@ interface Window {
     const rows = el("div", "events");
     const a = s.agenda;
     if (live() && a && a.items.length) {
-      a.items.slice(0, 3).forEach((item,i) => rows.appendChild(eventRow(item, i, a.day || dayKey(currentTime()))));
+      rows.className += " timeline";
+      const events = a.items.slice(0, 3);
+      if (events.length > 1) {
+        const line = el("span", "connector");
+        line.style.height = (events.length - 1) * 173 + "px";
+        rows.appendChild(line);
+      }
+      events.forEach((item,i) => rows.appendChild(eventRow(item, i, a.day || dayKey(currentTime()))));
       if (a.status === "error") rows.appendChild(el("small", "", "Ein Kalender ist nicht erreichbar."));
     } else if (live() && a && a.status === "disabled" && s.favorites.length) {
       s.favorites.slice(0, 3).forEach((e, i) => {
@@ -418,10 +448,12 @@ interface Window {
         el("strong", "", title), el("span", "", live() ? sub : "Offline"))));
     }
     const lights = s.controls.filter(e => e.domain === "light");
-    const on = lights.filter(e => e.available && e.state === "on").length;
-    shortcut("lights", "bulb", lights.length ? "Licht" : "Geräte",
-      !lights.length ? "Öffnen" : on ? on + " an" : lights.some(e => !e.available) ? "Unbekannt" : "Alle aus",
-      () => navigation("devices"), live() && on > 0);
+    const count = s.lightSummary ? s.lightSummary.count : lights.length;
+    const on = s.lightSummary ? s.lightSummary.on : lights.filter(e => e.available && e.state === "on").length;
+    const unknown = s.lightSummary ? s.lightSummary.unavailable : lights.some(e => !e.available);
+    shortcut("lights", "bulb", count ? "Licht" : "Geräte",
+      !count ? "Öffnen" : on ? on + " an" : unknown ? "Unbekannt" : "Alle aus",
+      () => navigation("devices", count ? "lights" : ""), live() && on > 0);
     const temperatures = s.heating.filter(e => (!s.homeArea || s.homeArea === e.areaId) && e.available &&
       (e.domain === "climate" && e.current !== null || e.kind === "temperature" && e.numeric !== null));
     const roomTemp = temperatures.filter(e => !!e.area)[0] || temperatures[0];
@@ -440,6 +472,7 @@ interface Window {
     shortcut("camera", "video", front ? "Haustür" : "Kameras", front && front.available ? "Kamera öffnen" : "Übersicht",
       () => front && front.available && live() ? showCamera(front) : navigation("cameras"));
     add(content, rows, house, shortcuts);
+    fitAgenda();
   }
   function pager(total: number, size: number): void {
     const max = Math.max(0, Math.ceil(total / size) - 1);
@@ -502,9 +535,80 @@ interface Window {
     tile.appendChild(holder);
     return tile;
   }
+  function devicesPage(s: Snapshot): void {
+    const directory = s.inventory;
+    if (!directory) {
+      if (inventoryRequested) entityPage(s.controls, "Geräteliste benötigt ein Relay ab 1.4", true);
+      else empty(content, "Geräte werden geladen", "Home Assistant");
+      return;
+    }
+    const items = roomEntities();
+    const byEntity: Record<string, Entity> = {};
+    items.forEach(item => byEntity[item.id] = item);
+    const members = (ids: string[]) => ids.map(id => byEntity[id]).filter(Boolean);
+    const devices = directory.devices;
+    const selectedDevice = devices.filter(d => d.key === deviceKey)[0];
+    if (selectedDevice) {
+      const entries = members(selectedDevice.ids);
+      byId("page-title").textContent = selectedDevice.name;
+      const label = selectedDevice.area || "Ohne Bereich";
+      if (!entries.length) empty(content, selectedDevice.disabled ? "Deaktiviert" : "Keine unterstützten Werte", label);
+      else entityPage(entries, label, true);
+      return;
+    }
+    deviceKey = "";
+    const unassigned = devices.filter(d => !d.area);
+    const lights = items.filter(e => e.domain === "light");
+    const allowed = s.controlEnabled ? s.controls : [];
+    const filters = el("div", "device-filters");
+    function filter(key: string, title: string, count: number): void {
+      const active = deviceFilter === key;
+      const b = button("filter-" + key, active ? "active" : "", title + "  ·  " + count, () => {
+        deviceFilter = key;
+        pageIndex = 0;
+        render("filter-" + key);
+      });
+      b.setAttribute("aria-pressed", String(active));
+      filters.appendChild(b);
+    }
+    filter("all", "Alle Geräte", devices.length);
+    filter("none", "Ohne Bereich", unassigned.length);
+    filter("single", "Ohne Gerät", directory.standalone.length);
+    filter("lights", "Licht", lights.length);
+    filter("allowed", "Freigegeben", allowed.length);
+    content.appendChild(filters);
+    if (deviceFilter === "all" || deviceFilter === "none") {
+      const list = deviceFilter === "all" ? devices : unassigned;
+      if (!list.length) return empty(content, "Keine Geräte gefunden", "Einzelne Entitäten findest du unter „Ohne Gerät“.");
+      const grid = el("div", "tile-grid device-grid");
+      subset(list, 12).forEach(d => {
+        const tile = button("device-" + d.key, "tile", "", () => {
+          devicePage = pageIndex;
+          deviceReturn = tile.id;
+          deviceKey = d.key;
+          pageIndex = 0;
+          render("");
+        });
+        const writable = allowed.some(e => d.ids.indexOf(e.id) >= 0);
+        const info = d.disabled ? "Deaktiviert" : !d.ids.length ? "Keine TV-Werte" :
+          writable ? "Freigegeben" : d.ids.length === 1 ? stateName(byEntity[d.ids[0]]) : d.ids.length + " Werte";
+        grid.appendChild(add(tile, el("small", "", d.area || "Ohne Bereich"),
+          el("h3", "", d.name), el("div", writable ? "good" : "", info)));
+      });
+      content.appendChild(grid);
+      pager(list.length, 12);
+    } else {
+      const list = deviceFilter === "lights" ? lights : deviceFilter === "allowed" ? allowed : members(directory.standalone);
+      if (!list.length) return empty(content, "Keine Einträge", "Die Auswahl ist leer.");
+      entityGrid(list, true);
+    }
+  }
   function entityPage(items: Entity[], label: string, interactive: boolean): void {
     heading(label, items.length + (items.length === 1 ? " Eintrag" : " Einträge"));
     if (!items.length) return empty(content, "Noch keine passenden Entitäten", "Passende Entitäten erscheinen automatisch. Eigene Auswahl und Steuerung sind in der Einrichtung möglich.");
+    entityGrid(items, interactive);
+  }
+  function entityGrid(items: Entity[], interactive: boolean): void {
     const grid = el("div", "tile-grid");
     subset(items, 6).forEach(e => grid.appendChild(entityTile(e, interactive)));
     content.appendChild(grid);
@@ -676,10 +780,13 @@ interface Window {
       openHubPage();
     } catch (_) { /* Ordinary launcher startup. */ }
   }
+  let inventoryRequested = false;
   function poll(): void {
     if (connecting || document.hidden) return;
     connecting = true;
-    const task = token ? req("GET", "/api/state").then((next: Snapshot) => {
+    const withDevices = page === "devices";
+    const task = token ? req("GET", "/api/state" + (withDevices ? "?devices=1" : "")).then((next: Snapshot) => {
+      inventoryRequested = withDevices;
       const first = !state;
       status = next.status;
       state = next;
@@ -728,7 +835,7 @@ interface Window {
       connecting = false;
       networkRetry = status === "offline" ? Math.min(networkRetry + 1, 4) : 0;
       window.clearTimeout(pollTimer);
-      pollTimer = window.setTimeout(poll, 1800 + networkRetry * 900);
+      pollTimer = window.setTimeout(poll, !withDevices && page === "devices" ? 0 : 1800 + networkRetry * 900);
     });
   }
   let pollTimer = 0;
@@ -744,6 +851,19 @@ interface Window {
       if (key === 39 && focus.nextElementSibling) (focus.nextElementSibling as HTMLElement).focus();
       return;
     }
+    if (viewer.hidden && page === "devices" && !deviceKey && focus.id.indexOf("device-") === 0) {
+      // Continue across pages with the D-pad without visiting the pager.
+      const tiles = content.querySelectorAll(".device-grid button");
+      const next = key === 39 && focus === tiles[tiles.length - 1];
+      const prev = key === 37 && focus === tiles[0];
+      const step = next ? byId("page-next") : prev ? byId("page-prev") : null;
+      if (step && !(step as HTMLButtonElement).disabled) {
+        step.click();
+        const updated = content.querySelectorAll(".device-grid button");
+        (updated[next ? 0 : updated.length - 1] as HTMLElement).focus();
+        return;
+      }
+    }
     if (focus.classList.contains("nav") && (key === 37 || key === 39)) {
       const adjacent = key === 37 ? focus.previousElementSibling : focus.nextElementSibling;
       if (adjacent) (adjacent as HTMLElement).focus();
@@ -752,7 +872,7 @@ interface Window {
     if (page === "home" && viewer.hidden && state) {
       const jump = (id: string) => { const b = byId(id); if (b) b.focus(); };
       if (focus.id === "brand" && key === 39) { jump("launch-agenda"); return; }
-      if (focus.parentElement && focus.parentElement.classList.contains("events") && !focus.previousElementSibling && key === 38) { jump("launch-agenda"); return; }
+      if (focus.parentElement && focus.parentElement.classList.contains("events") && focus === content.querySelector("button") && key === 38) { jump("launch-agenda"); return; }
       if (focus.id === "brand" && key === 40) { (content.querySelector("button") as HTMLElement).focus(); return; }
       if (focus.id === "house") {
         if (key === 40) jump("camera");
@@ -792,6 +912,10 @@ interface Window {
       event.preventDefault();
       if (!viewer.hidden) {
         if (full) toggleFull(); else closeViewer();
+      } else if (page === "devices" && deviceKey) {
+        deviceKey = "";
+        pageIndex = devicePage;
+        render(deviceReturn);
       } else if (page === "room" && roomReturn) {
         page = "rooms";
         pageIndex = roomsPage;
@@ -827,6 +951,7 @@ interface Window {
   window.addEventListener("resize", resize);
   if (/^https?:/.test(window.location.protocol)) document.documentElement.className = "preview";
   resize();
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", fitAgenda);
   clock();
   window.setInterval(clock, 10000);
   render();

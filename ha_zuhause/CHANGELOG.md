@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Browse all registered devices, including devices with no room or supported readings. Keep device controls restricted to the configured selection.
+- Replace the in-app header thumbnails with line icons and keep the active navigation label readable on focus.
+- Align calendar dots on a single line and wrap longer event titles on the home screen.
+
 ## 1.3.0
 
 - Show every registered Home Assistant area, including rooms without selected favorites.

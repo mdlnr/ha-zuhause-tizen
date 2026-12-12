@@ -62,6 +62,12 @@ test("demo HTTP and HLS integration", { skip: !process.env.Q6_NETWORK_TEST, time
     const tv = (await req("/api/pair/check",{id:p.id})).token;
     const initial = await req("/api/state",undefined,tv);
     assert.equal(initial.homeArea, "bed");
+    assert.equal(initial.inventory, undefined);
+    await req("/api/state?devices=1", undefined, "", 401);
+    const directory = await req("/api/state?devices=1", undefined, tv);
+    assert.ok(setup.deviceCount > initial.controls.length);
+    assert.equal(directory.inventory.devices.length, setup.deviceCount);
+    assert.ok(directory.inventory.standalone.includes("light.demo_flur"));
     assert.deepEqual(initial.agenda.items.map(e => e.label), ["Ben"]);
     assert.equal(initial.cameras.length,3);
     assert.equal(initial.energy.electricity.days.length,7);

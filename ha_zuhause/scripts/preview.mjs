@@ -15,7 +15,7 @@ http.createServer(async (req, res) => {
   const send = data => res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(data));
   try {
     if (path === "/api/pair") return send({ token: "preview" });
-    if (path === "/api/state") return send(snapshot(home, config, demoEnergy(), null, demoAgenda(config)));
+    if (path === "/api/state") return send(snapshot(home, config, demoEnergy(), null, demoAgenda(config), new URL(req.url, origin).searchParams.get("devices") === "1"));
     if (path === "/api/action" && req.method === "POST") {
       let body = "";
       for await (const chunk of req) {

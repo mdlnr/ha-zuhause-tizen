@@ -162,7 +162,8 @@ const server = http.createServer(async (req, res) => {
   const expectedHosts = [relayHost + ":" + advertisedPort, "127.0.0.1:" + port, "localhost:" + port];
   if (advertisedPort === 80) expectedHosts.push(relayHost);
   if (!expectedHosts.includes(req.headers.host)) return json(res, 403, { error: "host_denied" });
-  const path = new URL(req.url, "http://localhost").pathname;
+  const url = new URL(req.url, "http://localhost");
+  const path = url.pathname;
   const method = req.method;
   const origin = req.headers.origin;
   const own = origin === "http://" + req.headers.host;
@@ -220,7 +221,7 @@ const server = http.createServer(async (req, res) => {
     if (path.startsWith("/admin/")) {
       if (!adminSurface || !same(token, adminKey)) return json(res, 401, { error: "setup_login_required" });
       if (method === "GET" && path === "/admin/config") {
-        return json(res, 200, { config, catalog: catalog(home), areas: registeredRooms(home),
+        return json(res, 200, { config, catalog: catalog(home), deviceCount: home.devices.size, areas: registeredRooms(home),
           agendaStatus: agenda?.status, appointmentCount: agenda?.items.length, status: home.status, auth: local ? authorization[0] : null, tvPaired: !!pair?.approved });
       }
       if (method === "POST" && path === "/admin/config") {
@@ -268,7 +269,7 @@ const server = http.createServer(async (req, res) => {
         pair.received = true;
         console.log("TV: gekoppelt, erster Dashboard-Abruf (" + home.status + ")");
       }
-      const data = snapshot(home, config, energy, bell, agenda);
+      const data = snapshot(home, config, energy, bell, agenda, url.searchParams.get("devices") === "1");
       if (tvPeer && pair && home.ready && agenda && pair.reported !== agenda.status) {
         pair.reported = agenda.status;
         console.log("TV: areas=" + data.areas.length + " calendar=" + agenda.status + " appointments=" + agenda.items.length);

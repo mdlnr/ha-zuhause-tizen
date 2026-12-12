@@ -30,13 +30,19 @@ h1 { margin: 40px 0 44px 20px; font-size: 62px; line-height: 1.2; letter-spacing
 .events { width: 838px; }
 .events h2 { font-size: 52px; max-width: 750px; margin: 65px 0 38px 20px; }
 .event { display: flex; align-items: center; height: 173px; width: 100%; padding: 0 20px; border-radius: 22px; }
-.event-time { width: 205px; font-size: 67px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
-.event-time.day { font-size: 42px; }
-.track { width: 53px; height: 100%; position: relative; display: flex; flex-shrink: 0; align-items: center; justify-content: center; }
-.track:before { content: ""; position: absolute; left: 50%; border-left: 3px solid currentColor; top: 0; bottom: 0; }
-.event:first-child .track:before { top: 50%; }
-.event:last-child .track:before { bottom: 50%; }
-.track .icon { width: 37px; height: 37px; margin-left: 2px; }
+/* A fixed time column keeps all dots on the same axis. One line spans
+   the first and last centres, above the focus fill and beneath the dots. */
+.timeline .event { padding: 0 10px 0 16px; }
+.event-time { width: 202px; flex: 0 0 202px; font-size: 64px; line-height: 1.08; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
+.event-time.day { font-size: 41px; }
+.event-time small { display: block; font-size: 29px; font-weight: 400; margin-top: 6px; letter-spacing: -.015em; }
+.track { position: relative; z-index: 2; width: 26px; flex: 0 0 26px; height: 26px; background: currentColor; border-radius: 50%; }
+.connector { position: absolute; z-index: 1; pointer-events: none; top: 86px; left: 229px; width: 4px; background: #858992; }
+.timeline .event-copy { margin-left: 26px; line-height: 1.09; }
+.timeline .event-copy > * { white-space: normal; overflow: visible; word-wrap: break-word; }
+.timeline .event-copy strong { font-size: 1em; }
+.timeline .event-copy span { font-size: .73em; line-height: 1.14; margin-top: 6px; }
+.timeline .event > .icon:last-child { width: 40px; height: 40px; }
 .event-copy, .quick-copy { display: block; min-width: 0; flex: 1; margin-left: 29px; }
 .event-copy > *, .quick-copy > * { display: block; }
 .event-copy strong { font-size: 55px; letter-spacing: -.032em; }
@@ -63,7 +69,7 @@ h1 { margin: 40px 0 44px 20px; font-size: 62px; line-height: 1.2; letter-spacing
 #feedback:not(:empty) { position: absolute; bottom: 188px; right: 66px; padding: 16px 22px; border-radius: 15px; background: #fafafa; color: #090a0d; font-weight: 600; }
 nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px solid #71747a; padding-top: 26px; display: flex; justify-content: space-between; }
 .nav { font-size: 27px; padding: 21px 14px; display: flex; align-items: center; font-weight: 600; }
-.nav.current { color: #d1ff00; }
+.nav.current:not(:focus) { color: #d1ff00; }
 .nav .icon { width: 40px; height: 40px; margin-right: 8px; }
 .inside h1 { margin: 22px 0 24px 12px; }
 .section-head, .pager { display: flex; align-items: center; margin: 20px 12px; font-size: 26px; color: #b8bbc2; }
@@ -119,13 +125,19 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 @media screen { html.preview { background: #090a0d; } }
 
 /* Embedded quick links work even if Smart Hub does not fetch the preview. */
-#launcher { display: flex; padding-left: 32px; }
-.home #brand { max-width: 425px; }
-.mini { position: relative; width: 168px; height: 98px; margin-right: 14px; border-radius: 14px; overflow: hidden; background: #191c24; }
-.mini img { width: 100%; height: 100%; display: block; }
-.mini span { position: absolute; bottom: 0; left: 0; width: 100%; text-align: center; padding: 3px 0; font-size: 22px; font-weight: 600; background: rgba(0,0,0,.76); }
-.mini:focus { box-shadow: 0 0 0 5px #d1ff00; }
-.mini:focus span { background: #d1ff00; color: #090a0d; }
+#launcher { display: flex; padding-left: 22px; flex-shrink: 0; }
+.home #brand { max-width: 425px; min-width: 0; }
+.mini { display: flex; align-items: center; padding: 17px 14px; margin-right: 5px; font-size: 27px; font-weight: 600; color: #d3d5da; border-radius: 16px; }
+.mini .icon { width: 40px; height: 40px; margin-right: 9px; }
+.mini:focus, .device-filters button:focus, .device-grid .tile:focus { background: #d1ff00; color: #090a0d; box-shadow: none; }
+.mini:focus .icon { filter: brightness(0); }
+.device-filters { display: flex; margin: 0 0 22px; }
+.device-filters button { font-size: 26px; padding: 12px 20px; border-radius: 15px; color: #c1c6cc; margin-right: 16px; }
+.device-filters .active { background: #282b32; color: #d1ff00; }
+.device-grid .tile { width: calc(25% - 20px); height: 155px; padding: 18px 22px; }
+.device-grid .tile h3 { font-size: 31px; margin: 6px 0; }
+.device-grid .tile div, .device-grid .tile small { font-size: 24px; }
+.device-grid .tile:focus > * { color: inherit; }
 .room-grid .tile { height: 131px; width: calc(25% - 20px); padding: 15px 25px; }
 .room-grid .tile .reading { color: #c1c6cc; font-size: 28px; font-weight: 400; }
 .room-grid .tile:focus { background: #d1ff00; color: #090a0d; }
