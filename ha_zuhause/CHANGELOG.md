@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- Use the full card width for room names on Tizen 4 and wrap long labels.
+
 ## 1.6.0
 
 - Group rooms by Home Assistant floor level with area icons, temperatures, and active light counts.

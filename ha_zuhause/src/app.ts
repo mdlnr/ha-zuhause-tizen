@@ -255,10 +255,28 @@ interface Window {
     const temp = items.filter(e => e.available && (e.domain === "climate" && e.current !== null ||
       e.kind === "temperature" && e.numeric !== null))[0];
     const lights = items.filter(e => e.domain === "light" && e.state === "on").length;
-    add(tile, roomIcon(room.iconPath, "apps"), el("strong", "", room.area || "Ohne Bereich"));
-    if (id && temp) tile.appendChild(el("small", "", stateName(temp)));
+    // Tizen 4 shrinks percentage max-widths inside flex buttons to the
+    // intrinsic text width. Use an inset stretching column instead.
+    const copy = add(el("span", "room-copy"), roomIcon(room.iconPath, "apps"),
+      el("strong", "", room.area || "Ohne Bereich"));
+    if (id && temp) copy.appendChild(el("small", "", stateName(temp)));
+    tile.appendChild(copy);
     if (lights) tile.appendChild(add(el("span", "room-lights"), icon("bulb-on"), el("span", "", String(lights))));
     return tile;
+  }
+  function fitRoomNames(): void {
+    const labels = content.querySelectorAll(".room-copy strong");
+    for (let i = 0; i < labels.length; i++) {
+      const label = labels[i] as HTMLElement;
+      const copy = label.parentElement!;
+      let size = 31;
+      label.style.fontSize = size + "px";
+      const available = copy.clientHeight - (copy.lastElementChild === label ? 60 : 92);
+      while (label.offsetHeight > available && size > 17) {
+        size -= 2;
+        label.style.fontSize = size + "px";
+      }
+    }
   }
   function roomPage(): void {
     const all = roomEntities();
@@ -298,6 +316,7 @@ interface Window {
     group(list.childNodes.length ? "Ohne Etage" : "Alle Räume", undefined,
       rooms.filter(r => !r.floorId || !floors.some(f => f.floorId === r.floorId)));
     content.appendChild(list);
+    fitRoomNames();
     list.scrollTop = roomScroll;
     if (list.scrollHeight > list.clientHeight) {
       content.appendChild(el("span", "floor-hint", "↑ ↓   Weitere Räume"));
@@ -1075,7 +1094,7 @@ interface Window {
   window.addEventListener("resize", resize);
   if (/^https?:/.test(window.location.protocol)) document.documentElement.className = "preview";
   resize();
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", fitAgenda);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { fitAgenda(); fitRoomNames(); });
   clock();
   window.setInterval(clock, 10000);
   render();

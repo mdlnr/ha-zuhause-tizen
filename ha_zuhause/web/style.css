@@ -141,11 +141,13 @@ nav { position: absolute; bottom: 43px; left: 54px; right: 54px; border-top: 2px
 .floor h2 { display: flex; align-items: center; height: 52px; padding-bottom: 12px; font-size: 32px; font-weight: 600; }
 .floor h2 .room-icon, .floor h2 .icon { width: 36px; height: 36px; margin-right: 14px; }
 .room-row { display: flex; height: 164px; margin: 0 -9px; }
-.room-card { flex: 0 0 calc(25% - 18px); position: relative; height: 146px; min-width: 0; margin: 0 9px; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 22px; background: linear-gradient(135deg,#242732,#191b22); border: 1px solid #373b48; }
+.room-card { flex: 0 0 calc(25% - 18px); position: relative; height: 146px; min-width: 0; margin: 0 9px; display: block; text-align: center; border-radius: 22px; background: linear-gradient(135deg,#242732,#191b22); border: 1px solid #373b48; }
 .room-card:focus { background: #d1ff00; color: #090a0d; box-shadow: none; border-color: #d1ff00; }
-.room-icon, .room-card > .icon { display: block; width: 45px; height: 45px; flex-shrink: 0; }
+.room-icon, .room-copy > .icon { display: block; width: 45px; height: 45px; flex-shrink: 0; }
 .room-icon svg { width: 100%; height: 100%; fill: currentColor; }
-.room-card strong { display: block; font-size: 31px; max-width: 94%; margin-top: 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.room-copy { position: absolute; top: 0; bottom: 0; left: 12px; right: 12px; display: flex; flex-direction: column; justify-content: center; align-items: stretch; text-align: center; }
+.room-copy > .room-icon, .room-copy > .icon { margin: 0 auto; }
+.room-copy strong { display: block; flex-shrink: 0; font-size: 31px; line-height: 1.08; margin-top: 7px; white-space: normal; word-wrap: break-word; font-weight: 600; }
 .room-card small { font-size: 25px; color: #c6cad1; margin-top: 3px; }
 .room-lights { display: flex; align-items: center; position: absolute; top: 15px; right: 20px; font-size: 23px; color: #ffd35a; }
 .room-lights .icon { width: 28px; height: 28px; margin-right: 4px; }
